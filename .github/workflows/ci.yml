@@ -1,5 +1,5 @@
-# Runs the tests on every push and pull request against main, on all three
-# platforms the app ships for. Packaging stays in release.yml.
+# Tests every push and pull request against main on the three systems the app ships for.
+# Packaging stays in release.yml.
 
 name: CI
 
@@ -13,6 +13,9 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
   test:
     name: Test (${{ matrix.os }})
@@ -24,18 +27,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: requirements*.txt
+      - name: Install the web view libraries (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libdbus-1-dev
 
-      # The conversion itself needs only requests. keyring is for the settings test.
-      - name: Install dependencies
-        run: pip install -r requirements.txt keyring
+      - uses: Swatinem/rust-cache@v2
 
       - name: Test
-        run: python -m unittest discover -s tests -t .
+        run: cargo test --workspace --locked
+
+      - name: Lint
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: Check for em and en dashes
-        run: python tools/check_dashes.py
+        if: runner.os == 'Linux'
+        run: "! git grep -nIF -e $'\\xe2\\x80\\x93' -e $'\\xe2\\x80\\x94'"
