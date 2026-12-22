@@ -1,2 +1,0 @@
--r requirements-gui.txt
-pyinstaller>=6.0

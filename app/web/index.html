@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mnemo Bridge</title>
+<link rel="stylesheet" href="styles/tokens.css">
+<link rel="stylesheet" href="styles/components.css">
+<link rel="stylesheet" href="styles/app.css">
+<script type="module" src="js/main.js"></script>
+</head>
+<body>
+
+<!-- Icons from Lucide, as in Mnemo. -->
+<svg hidden>
+  <symbol id="mark" viewBox="0 0 104.4 80.8"><path fill-rule="evenodd" d="M0,40.04C0.06,46.41 4.25,52.05 10.32,53.96C11.48,54.32 12.71,54.54 13.93,54.58C15.50,54.65 17.02,54.36 18.08,55.80C19.15,57.25 18.36,58.68 17.99,60.21C17.70,61.39 17.52,62.61 17.50,63.84C17.42,68.75 19.52,73.60 23.29,76.80C29.69,82.23 39.50,82.07 45.58,76.19C46.79,75.02 47.83,73.68 48.64,72.20C49.43,70.77 49.81,69.13 51.64,68.77C54.60,68.20 55.27,71.61 56.52,73.46C58.36,76.16 60.95,78.32 63.99,79.55C73.74,83.50 84.93,77.48 86.66,67C87.01,64.87 86.96,62.71 86.51,60.60C86.15,58.98 85.20,57.41 86.28,55.85C87.34,54.32 88.95,54.67 90.56,54.58C91.85,54.50 93.11,54.27 94.34,53.88C100.39,51.94 104.61,45.95 104.39,39.60C104.19,33.65 100.34,28.20 94.68,26.24C93.55,25.85 92.38,25.57 91.19,25.47C89.69,25.33 88.21,25.59 87.15,24.29C85.90,22.75 86.86,21.13 87.22,19.46C87.63,17.55 87.72,15.55 87.42,13.61C85.84,3.53 75.43,-2.54 65.88,1.06C61.41,2.74 58.09,6.38 56.46,10.82C56.23,11.45 55.84,11.97 55.74,12.66C55.62,13.47 55.70,14.34 55.70,15.15C55.70,16.42 55.70,17.69 55.70,18.95C55.70,20.79 55.69,22.55 53.90,23.56C53.25,23.93 52.47,24.07 51.73,23.97C48.87,23.58 48.70,21.15 48.70,18.82C48.70,17.15 48.96,13.78 48.59,12.32C48.45,11.78 48.13,11.34 47.94,10.82C45.45,4.04 38.95,-0.44 31.67,0.04C23.68,0.57 17.27,7.24 16.82,15.17C16.74,16.61 16.88,18.06 17.18,19.46C17.54,21.12 18.50,22.75 17.24,24.29C16.19,25.59 14.71,25.33 13.21,25.47C12.02,25.57 10.85,25.85 9.72,26.24C3.97,28.24 -0.06,33.95 0,40.04ZM46.70,38.33C46.78,41.86 46.70,45.40 46.70,48.93C46.70,51.26 46.83,53.53 45.42,55.53C41.67,60.86 33.20,58.51 32.72,52.01C32.46,48.58 32.70,44.57 32.70,41.07C32.70,38.61 32.58,36.24 34.18,34.19C38.19,29.06 46.54,31.81 46.70,38.33ZM71.70,38.33C71.78,41.86 71.70,45.40 71.70,48.93C71.70,51.26 71.83,53.53 70.42,55.53C66.67,60.86 58.20,58.51 57.72,52.01C57.46,48.58 57.70,44.57 57.70,41.07C57.70,38.61 57.58,36.24 59.18,34.19C63.19,29.06 71.54,31.81 71.70,38.33Z"/></symbol>
+  <symbol id="minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="square" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+  <symbol id="x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></symbol>
+  <symbol id="help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01"/></symbol>
+  <symbol id="arrow-left" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7M19 12H5"/></symbol>
+  <symbol id="arrow-right" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></symbol>
+  <symbol id="chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3M12 9v4M12 17h.01"/></symbol>
+  <symbol id="page" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2zM14 2v5a1 1 0 0 0 1 1h5M10 9H8M16 13H8M16 17H8"/></symbol>
+  <symbol id="folder-open" viewBox="0 0 24 24"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></symbol>
+  <symbol id="refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5"/></symbol>
+  <symbol id="external" viewBox="0 0 24 24"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+  <symbol id="eye" viewBox="0 0 24 24"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="eye-off" viewBox="0 0 24 24"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49M14.084 14.158a3 3 0 0 1-4.242-4.242M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143M2 2l20 20"/></symbol>
+  <symbol id="done" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="stopped" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><rect x="9" y="9" width="6" height="6" rx="1"/></symbol>
+  <symbol id="download" viewBox="0 0 24 24"><path d="M12 15V3M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5"/></symbol>
+  <symbol id="database" viewBox="0 0 24 24"><path d="M9 3H5a2 2 0 0 0-2 2v4m6-6h10a2 2 0 0 1 2 2v4M9 3v18m0 0h10a2 2 0 0 0 2-2V9M9 21H5a2 2 0 0 1-2-2V9m0 0h18"/></symbol>
+</svg>
+
+<header class="titlebar">
+  <div class="brand" data-tauri-drag-region>
+    <svg class="mark" width="20"><use href="#mark"/></svg>
+    <span>Mnemo Bridge</span>
+  </div>
+  <div class="captions">
+    <button class="caption" data-window="minimize" aria-label="Minimize" tabindex="-1"><svg class="icon"><use href="#minus"/></svg></button>
+    <button class="caption" data-window="maximize" aria-label="Maximize" tabindex="-1">
+      <svg class="icon maximize"><use href="#square"/></svg><svg class="icon restore"><use href="#copy"/></svg>
+    </button>
+    <button class="caption close" data-window="close" aria-label="Close" tabindex="-1"><svg class="icon"><use href="#x"/></svg></button>
+  </div>
+</header>
+
+<main>
+  <div class="dots" id="dots" role="progressbar" aria-label="Step" aria-valuemin="1" aria-valuemax="3" hidden><i></i><i></i><i></i></div>
+
+  <section class="screen" id="start">
+    <div class="body center">
+      <h1 tabindex="-1">Move your notes</h1>
+      <!-- A new source adds its own pair of choices and its screens. -->
+      <div class="choices" id="choices">
+        <div class="choice">
+          <button data-direction="export">
+            <span class="route"><svg class="icon"><use href="#page"/></svg><svg class="icon arrow"><use href="#arrow-right"/></svg><svg class="mark"><use href="#mark"/></svg></span>
+            Notion to Mnemo
+          </button>
+          <button class="info" data-tip="Saves your Notion pages as a file that you import in Mnemo."></button>
+        </div>
+        <div class="choice">
+          <button data-direction="create">
+            <span class="route"><svg class="mark"><use href="#mark"/></svg><svg class="icon arrow"><use href="#arrow-right"/></svg><svg class="icon"><use href="#page"/></svg></span>
+            Mnemo to Notion
+          </button>
+          <button class="info" data-tip="Creates Notion pages from a file that you exported from Mnemo."></button>
+        </div>
+      </div>
+    </div>
+    <div class="start-footer">
+      <span id="version"></span>
+      <span class="spacer"></span>
+      <button class="button small outline" id="update-open" hidden></button>
+    </div>
+  </section>
+
+  <section class="screen" id="connect" hidden>
+    <form class="body" id="connect-form">
+      <h1 tabindex="-1">Connect to Notion</h1>
+      <ol class="steps">
+        <li><span class="number">1</span>Create an integration and copy its secret
+          <button type="button" class="button small outline" data-url="https://www.notion.so/my-integrations">Open Notion<svg class="icon"><use href="#external"/></svg></button></li>
+        <li><span class="number">2</span>Add the integration to each page you want to use
+          <button type="button" class="info" data-tip="In Notion, open the page and choose **⋯ > Connections**. Sub-pages are included, so the top-level pages are enough."></button></li>
+      </ol>
+      <div class="secret">
+        <input class="input" id="token" type="password" placeholder="ntn_" aria-label="Integration secret" autocomplete="off" spellcheck="false">
+        <button type="button" class="icon-button" id="token-show" aria-label="Show the secret" aria-pressed="false">
+          <svg class="icon on"><use href="#eye"/></svg><svg class="icon off"><use href="#eye-off"/></svg>
+        </button>
+      </div>
+      <div class="row">
+        <label class="row-name" for="remember">Remember on this computer</label>
+        <button type="button" class="info" data-tip="Saved in your system's keychain, or in a file in your home folder if there is no keychain. The secret is only ever sent to Notion."></button>
+        <input class="switch" type="checkbox" role="switch" id="remember">
+      </div>
+    </form>
+    <footer class="footer">
+      <button class="button" data-back="start"><svg class="icon"><use href="#arrow-left"/></svg>Back</button>
+      <span class="spacer"></span>
+      <button class="button solid" id="connect-next" form="connect-form" disabled>Continue<svg class="icon"><use href="#arrow-right"/></svg></button>
+    </footer>
+  </section>
+
+  <section class="screen" id="pages" hidden>
+    <div class="body list">
+      <h1 tabindex="-1">Choose pages <button class="info" data-tip="Sub-pages are included. If a page is missing, open it in Notion, add your integration under **⋯ > Connections** and refresh."></button></h1>
+      <div class="toolbar">
+        <label class="all"><input class="checkbox" type="checkbox" id="pages-all" aria-label="All top-level pages"><span class="count" id="pages-count"></span></label>
+        <span class="spacer"></span>
+        <label class="search"><svg class="icon"><use href="#search"/></svg><input type="search" id="pages-filter" placeholder="Search" aria-label="Search pages" spellcheck="false"></label>
+        <button class="icon-button" id="pages-refresh" aria-label="Refresh" title="Refresh"><svg class="icon"><use href="#refresh"/></svg></button>
+      </div>
+      <div class="items" id="pages-list"></div>
+    </div>
+    <footer class="footer">
+      <button class="button" data-back="connect"><svg class="icon"><use href="#arrow-left"/></svg>Back</button>
+      <span class="spacer"></span>
+      <button class="button solid" id="pages-next" disabled>Continue<svg class="icon"><use href="#arrow-right"/></svg></button>
+    </footer>
+  </section>
+
+  <section class="screen" id="export" hidden>
+    <div class="body">
+      <h1 tabindex="-1" id="export-title"></h1>
+      <div class="row">
+        <span class="row-name">Save as</span>
+        <span class="row-value" id="output-name"></span>
+        <button class="button small outline" id="output-pick">Change</button>
+      </div>
+      <div class="row">
+        <label class="row-name" for="folder">Folder in Mnemo</label>
+        <button class="info" data-tip="The notes go in this folder when you import the file. Leave it empty for the top level."></button>
+        <input class="input" type="text" id="folder" value="Notion" placeholder="Top level" spellcheck="false">
+      </div>
+      <div class="row">
+        <label class="row-name" for="properties">Database fields</label>
+        <button class="info" data-tip="Adds a table with the row's fields at the top of each note. Labels always become tags."></button>
+        <input class="switch" type="checkbox" role="switch" id="properties" checked>
+      </div>
+      <div class="row">
+        <label class="row-name" for="covers">Page covers</label>
+        <button class="info" data-tip="Covers make the file larger."></button>
+        <input class="switch" type="checkbox" role="switch" id="covers">
+      </div>
+      <div class="row">
+        <label class="row-name" for="limit">Page limit</label>
+        <button class="info" data-tip="Stops after this many pages. Useful for a quick test."></button>
+        <input class="input" type="number" id="limit" min="1" placeholder="None">
+      </div>
+    </div>
+    <footer class="footer">
+      <button class="button" data-back="pages"><svg class="icon"><use href="#arrow-left"/></svg>Back</button>
+      <span class="spacer"></span>
+      <button class="button solid" id="export-run">Export</button>
+    </footer>
+  </section>
+
+  <section class="screen" id="file" hidden>
+    <div class="body list">
+      <h1 tabindex="-1">Choose notes <button class="info" data-tip="In Mnemo, export your notes under **Notes > Export > Mnemo file**, then choose that file here."></button></h1>
+      <button class="drop" id="drop">
+        <svg class="icon"><use href="#download"/></svg><span id="drop-name">Choose a Mnemo file or drop it here</span><span class="facts" id="drop-facts"></span>
+      </button>
+      <div class="toolbar">
+        <h2>Create the pages under <button class="info" data-tip="The new pages go inside this page, and your existing ones are left alone. Your integration needs permission to insert content."></button></h2>
+        <span class="spacer"></span>
+        <label class="search"><svg class="icon"><use href="#search"/></svg><input type="search" id="parents-filter" placeholder="Search" aria-label="Search pages" spellcheck="false"></label>
+        <button class="icon-button" id="parents-refresh" aria-label="Refresh" title="Refresh"><svg class="icon"><use href="#refresh"/></svg></button>
+      </div>
+      <div class="items" id="parents-list" role="radiogroup" aria-label="Notion page"></div>
+    </div>
+    <footer class="footer">
+      <button class="button" data-back="connect"><svg class="icon"><use href="#arrow-left"/></svg>Back</button>
+      <span class="spacer"></span>
+      <button class="button solid" id="file-next" disabled>Continue<svg class="icon"><use href="#arrow-right"/></svg></button>
+    </footer>
+  </section>
+
+  <section class="screen" id="create" hidden>
+    <div class="body">
+      <h1 tabindex="-1" id="create-title"></h1>
+      <div class="row"><span class="row-name">File</span><span class="row-value" id="create-file"></span></div>
+      <div class="row"><span class="row-name">Under</span><span class="row-value" id="create-parent"></span></div>
+      <div class="row">
+        <label class="row-name" for="images">Upload images</label>
+        <button class="info" data-tip="When this is off, each image is replaced by its caption."></button>
+        <input class="switch" type="checkbox" role="switch" id="images" checked>
+      </div>
+    </div>
+    <footer class="footer">
+      <button class="button" data-back="file"><svg class="icon"><use href="#arrow-left"/></svg>Back</button>
+      <span class="spacer"></span>
+      <button class="button solid" id="create-run">Add notes</button>
+    </footer>
+  </section>
+
+  <section class="screen" id="working" hidden>
+    <div class="body center">
+      <h1 tabindex="-1" id="working-title"></h1>
+      <div class="progress" id="working-bar" role="progressbar" aria-labelledby="working-title"><i></i></div>
+      <div class="under-progress"><span class="current" id="working-current"></span><span id="working-left"></span><span id="working-count"></span></div>
+    </div>
+    <footer class="footer"><span class="spacer"></span><button class="button outline" id="stop">Stop</button></footer>
+  </section>
+
+  <section class="screen" id="result" hidden>
+    <div class="body center">
+      <svg class="icon badge" id="result-badge"><use href="#done"/></svg>
+      <h1 tabindex="-1" id="result-title"></h1>
+      <div class="facts middle" id="result-facts"></div>
+      <p class="next" id="result-missing" hidden></p>
+      <p class="next" id="result-next"></p>
+      <details id="warnings">
+        <summary><svg class="icon"><use href="#alert"/></svg><span id="warnings-title"></span><svg class="icon chevron"><use href="#chevron"/></svg></summary>
+        <ul class="selectable" id="warnings-list"></ul>
+      </details>
+    </div>
+    <footer class="footer">
+      <button class="button" id="again">Start over</button>
+      <span class="spacer"></span>
+      <button class="button outline" id="reveal"><svg class="icon"><use href="#folder-open"/></svg>Show file</button>
+      <button class="button solid" data-window="close">Done</button>
+    </footer>
+  </section>
+
+  <section class="screen" id="problem" hidden>
+    <div class="body center">
+      <svg class="icon badge bad"><use href="#alert"/></svg>
+      <h1 tabindex="-1" id="problem-title"></h1>
+      <div id="problem-checks"></div>
+    </div>
+    <footer class="footer">
+      <button class="button" id="problem-back"><svg class="icon"><use href="#arrow-left"/></svg>Back</button>
+      <button class="button" id="problem-copy">Copy details</button>
+      <span class="spacer"></span>
+      <button class="button solid" id="problem-retry">Try again</button>
+    </footer>
+  </section>
+
+  <section class="screen" id="update" hidden>
+    <div class="body">
+      <h1 tabindex="-1" id="update-title"></h1>
+      <div class="notes selectable" id="update-notes"></div>
+      <div class="progress" id="update-bar" role="progressbar" aria-label="Downloading" hidden><i></i></div>
+    </div>
+    <footer class="footer">
+      <button class="button" data-back="start" id="update-later">Not now</button>
+      <span class="spacer"></span>
+      <button class="button solid" id="update-install">Update and restart</button>
+    </footer>
+  </section>
+</main>
+
+<dialog id="closing" aria-labelledby="closing-title" aria-describedby="closing-text">
+  <div class="dialog-body">
+    <h2 id="closing-title">Close before it's done?</h2>
+    <p id="closing-text"></p>
+  </div>
+  <div class="dialog-footer">
+    <button class="button outline" id="closing-stay">Keep going</button>
+    <button class="button solid" id="closing-leave">Close</button>
+  </div>
+</dialog>
+<div class="tip" id="tip" role="tooltip" hidden></div>
+</body>
+</html>
