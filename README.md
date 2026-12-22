@@ -7,7 +7,7 @@ Mnemo Bridge handles conversions that require API access rather than a file-base
 **Supported integrations:** [Notion](https://www.notion.so) (bidirectional). More integrations are planned.
 
 <p align="center">
-  <img src="docs/screenshots/start.png" alt="The start screen, choosing Notion to Mnemo or Mnemo to Notion" width="49%">
+  <img src="docs/screenshots/start.png" alt="The start screen, with Notion to Mnemo and Mnemo to Notion" width="49%">
   <img src="docs/screenshots/choose-pages.png" alt="Choosing Notion pages to export" width="49%">
 </p>
 
@@ -21,7 +21,7 @@ Get the latest version from [GitHub Releases](https://github.com/onemnemo/mnemo-
 | macOS (Apple Silicon) | `MnemoBridge-osx-Setup.pkg` |
 | Linux | `MnemoBridge.AppImage` |
 
-Windows builds are currently unsigned. Linux users may need `libfuse2` and must make the AppImage executable with `chmod +x`.
+Windows builds are currently unsigned. On Linux, make the AppImage executable with `chmod +x`. It needs WebKitGTK 4.1 (`libwebkit2gtk-4.1-0` on Ubuntu and Debian) and may need `libfuse2`.
 
 Installed versions check for updates on startup and ask before installing.
 
@@ -38,7 +38,7 @@ Move pages between Mnemo and Notion, including nested pages, images, tables, equ
 2. In Notion, open a top-level page and select **⋯ → Connections → your integration**. Repeat for other top-level pages you want to access.
 3. Enter the secret in Mnemo Bridge.
 
-When enabled, **Remember** stores the secret in your system keychain, falling back to `~/.mnemo-bridge/config.json` if no keychain is available.
+**Remember on this computer** saves the secret in your system keychain, or in `~/.mnemo-bridge/config.json` if there is no keychain.
 
 Exporting to Notion requires permission to insert content into the destination page.
 
@@ -55,9 +55,11 @@ Some features need special handling:
 | Feature | Behaviour |
 | --- | --- |
 | Databases | Exported as folders of notes, with properties converted to tags or tables |
-| Page covers | Included with `--covers` |
+| Page covers | Included when you turn on **Page covers** or pass `--covers` |
 | Toggles | Content preserved, collapsed state lost |
-| Attachments | Non-image files become links |
+| Attachments | Non-image files become links. Links to files stored in Notion expire within an hour |
+| Images | PNG, JPEG, GIF, WebP and BMP are copied. TIFF and ICO become PNG. Other formats become links |
+| Mnemo databases | Rows become sub-pages in Notion. Fields and views stay in Mnemo |
 | Notion-only features | Views, filters, formulas, relations, and unsupported blocks aren't preserved |
 | Folders | Converted to parent pages in Notion |
 
@@ -67,10 +69,10 @@ Skipped or converted content is reported in the export warnings. Custom colour m
 
 ## Command line
 
-The CLI supports the same conversions as the desktop app.
+The CLI does the same conversions as the app. Build it with [Rust](https://rustup.rs):
 
 ```bash
-pip install -r requirements.txt
+cargo install --git https://github.com/onemnemo/mnemo-bridge bridge-cli
 export NOTION_TOKEN=ntn_...
 ```
 
@@ -80,20 +82,20 @@ On PowerShell, set the token using `$env:NOTION_TOKEN = "ntn_..."`.
 
 ```bash
 # Export accessible pages
-python -m mnemo_bridge notion pull -o notes.mnemo
+mnemo-bridge notion pull -o notes.mnemo
 
 # Export specific content
-python -m mnemo_bridge notion pull --page PAGE_URL --covers
-python -m mnemo_bridge notion pull --database DATABASE_ID
+mnemo-bridge notion pull --page PAGE_URL --covers
+mnemo-bridge notion pull --database DATABASE_ID
 ```
 
 **Mnemo → Notion**
 
 ```bash
-python -m mnemo_bridge notion push notes.mnemo --parent PARENT_PAGE_URL
+mnemo-bridge notion push notes.mnemo --parent PARENT_PAGE_URL
 ```
 
-Use `python -m mnemo_bridge --help` to see all commands and options.
+Use `mnemo-bridge notion pull --help` to see all options.
 
 ### Things to know
 
@@ -103,43 +105,39 @@ Use `python -m mnemo_bridge --help` to see all commands and options.
 
 ## Development
 
-Run the desktop app from source:
+The app is written in Rust with [Tauri](https://tauri.app). It shows its page in the web view the system already has, so no browser is bundled. Linux builds need `libwebkit2gtk-4.1-dev`, `libgtk-3-dev` and `libdbus-1-dev`.
 
 ```bash
-pip install -r requirements-gui.txt
-python -m mnemo_bridge gui
+cargo run -p bridge-app      # the app
+cargo run -p bridge-cli -- notion pull --help
+cargo test --workspace
+cargo build --release -p bridge-app
 ```
 
-Run tests or build the app:
-
-```bash
-pip install -r requirements-dev.txt
-python -m unittest discover -s tests -t .
-pyinstaller mnemo-bridge.spec
-```
-
-Tests run offline and validate generated packages against Mnemo's `BlockJsonConverter`.
+Tests run offline.
 
 ### Structure
 
 ```text
-mnemo_bridge/
-├── mnemo.py       # Note model
-├── package.py     # .mnemo package handling
-├── cli.py         # CLI commands
-├── updates.py     # App updates
-├── gui/           # Desktop interface
-└── sources/
+app/
+├── src/           # Window, commands, saved secret, updates
+└── web/           # Interface, plain HTML, CSS and JavaScript
+crates/
+├── cli/           # Command line
+└── core/src/
+    ├── mnemo.rs   # Note model
+    ├── package.rs # .mnemo files
     └── notion/    # Notion API and converters
+packaging/         # What macOS and Linux need around the app
 ```
 
-Each integration lives under `sources/` and uses the shared Mnemo package format. To add one, implement its converter, register its CLI commands, and add the corresponding GUI flow.
+Each integration is a module in `crates/core` and uses the shared note model and package format. To add one, write its converter, register its CLI commands and add its screens to the app.
 
 ### Releases
 
 Releases are built through [GitHub Actions](.github/workflows/release.yml) for Windows, macOS, and Linux using [Velopack](https://velopack.io).
 
-Update `__version__` in `mnemo_bridge/__init__.py` and push a matching tag:
+Update `version` in `Cargo.toml` and push a matching tag:
 
 ```bash
 git tag v1.2.0
@@ -148,7 +146,7 @@ git push origin v1.2.0
 
 The workflow runs tests, builds installers, and publishes the release. macOS signing requires the organization's Apple credentials; Windows signing is not yet configured.
 
-Pre-release versions are excluded from automatic updates unless enabled in `updates.py`. The `MnemoBridge` pack ID must remain unchanged for updates to work.
+Pre-release versions are not offered as automatic updates. The `MnemoBridge` pack ID and executable name must stay the same for updates to work. The `velopack` crate and `VPK_VERSION` in the workflow must match.
 
 ## Troubleshooting
 
