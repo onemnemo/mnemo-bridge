@@ -1,0 +1,22 @@
+[package]
+name = "bridge-core"
+description = "Converts notes between Mnemo packages and other apps"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+image = { version = "0.25", default-features = false, features = ["ico", "png", "tiff"] }
+indexmap = "2"
+rusqlite = { version = "0.44", features = ["bundled"] }
+sha2 = "0.11"
+tempfile = "3"
+time = { version = "0.3", features = ["formatting", "parsing", "macros"] }
+unicode-segmentation = "1"
+ureq = { version = "3.6", features = ["json"] }
+uuid = { version = "1", features = ["v5"] }
+# Matches the version Velopack uses, so only one copy is built.
+zip = { version = "8.6", default-features = false, features = ["deflate"] }
