@@ -47,7 +47,7 @@ jobs:
           - os: windows-latest
             channel: win
           # Apple Silicon only. Intel Macs would need their own build and channel.
-          - os: macos-14
+          - os: macos-latest
             channel: osx
           # The oldest supported Ubuntu, so the AppImage runs on older glibc versions.
           - os: ubuntu-22.04
