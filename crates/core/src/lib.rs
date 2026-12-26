@@ -1,5 +1,6 @@
 //! Converts notes between Mnemo packages and other apps. Each app lives in its own module.
 
+pub mod database;
 mod error;
 mod json;
 pub mod mnemo;

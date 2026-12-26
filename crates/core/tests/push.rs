@@ -238,7 +238,7 @@ fn folder_pages_do_not_count_as_notes() {
 fn a_stop_reaches_the_notes_inside_a_note() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("t.mnemo");
-    write_package(&path, &parent_and_child(vec![page_ref("n2")]), &[], &BTreeMap::new(), "t", STAMP).unwrap();
+    write_package(&path, &parent_and_child(vec![page_ref("n2")]), &[], &[], &BTreeMap::new(), "t", STAMP).unwrap();
     let fake = FakeNotion::default();
     let mut result = PushResult::default();
     let mut stop = |progress: Progress<'_>| match progress {

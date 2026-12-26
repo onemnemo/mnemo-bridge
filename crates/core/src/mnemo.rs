@@ -36,6 +36,7 @@ pub enum BlockType {
     Table,
     TableRow,
     TableCell,
+    Database,
 }
 
 /// Colours are design tokens such as `swatch5`, because Mnemo resolves them against the theme.
@@ -131,6 +132,7 @@ pub enum Payload {
     Callout { emoji: String, tone: &'static str },
     Table { column_widths: Vec<f64>, header_rows: Vec<bool>, header_columns: Vec<bool>, full_width: bool },
     TableCell { fill: String },
+    Database { database_id: String },
 }
 
 impl Payload {
@@ -204,7 +206,7 @@ fn blocks_json(blocks: &[Block]) -> Value {
     blocks.iter().enumerate().map(|(order, block)| block.to_json(order)).collect()
 }
 
-fn iso(moment: OffsetDateTime) -> String {
+pub(crate) fn iso(moment: OffsetDateTime) -> String {
     let format = format_description!("[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:3]Z");
     moment.to_offset(UtcOffset::UTC).format(format).unwrap_or_default()
 }

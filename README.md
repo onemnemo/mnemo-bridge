@@ -49,18 +49,23 @@ Most note content transfers in both directions:
 - Rich text, headings, lists, checklists, links, and colours
 - Tables, columns, callouts, code, and equations
 - Images, captions, and nested pages
+- Databases with their fields, values, and views
 
 Some features need special handling:
 
 | Feature | Behaviour |
 | --- | --- |
-| Databases | Exported as folders of notes, with properties converted to tags or tables |
+| Databases | Need Mnemo 0.10.0 or later. Turn off **Keep databases** or pass `--databases-as folder` to get folders of notes instead |
 | Page covers | Included when you turn on **Page covers** or pass `--covers` |
 | Toggles | Content preserved, collapsed state lost |
 | Attachments | Non-image files become links. Links to files stored in Notion expire within an hour |
 | Images | PNG, JPEG, GIF, WebP and BMP are copied. TIFF and ICO become PNG. Other formats become links |
+| Database fields | Formulas and rollups keep their results. People, relations, files, and other types Mnemo doesn't have become text |
+| Database views | Tables, boards, and lists are kept. Galleries become lists. Calendars, timelines, and maps become tables. Forms, charts, and dashboards are left out. Calculations and hidden groups aren't kept |
+| Database filters | Kept when all conditions must match. Filters joined with "or" and relative dates such as "past week" are left out |
+| Row order | Rows arrive in the order they were created, not in one made by hand |
 | Mnemo databases | Rows become sub-pages in Notion. Fields and views stay in Mnemo |
-| Notion-only features | Views, filters, formulas, relations, and unsupported blocks aren't preserved |
+| Notion-only features | Unsupported blocks and linked databases aren't preserved |
 | Folders | Converted to parent pages in Notion |
 
 Notion supports only three heading levels and has different colour and table limitations. Equations exceeding its 1,000-character limit become code blocks.
@@ -87,6 +92,9 @@ mnemo-bridge notion pull -o notes.mnemo
 # Export specific content
 mnemo-bridge notion pull --page PAGE_URL --covers
 mnemo-bridge notion pull --database DATABASE_ID
+
+# Turn databases into folders of notes, for Mnemo before 0.10.0
+mnemo-bridge notion pull --databases-as folder
 ```
 
 **Mnemo → Notion**
@@ -100,7 +108,7 @@ Use `mnemo-bridge notion pull --help` to see all options.
 ### Things to know
 
 - **Caching:** Notion API responses are cached in `.notion-cache/`. Use `--no-cache` to fetch updated content.
-- **Reimporting:** Exported notes retain their Notion IDs. Use Mnemo's **Overwrite** import policy to update existing notes.
+- **Reimporting:** Exported notes retain their Notion IDs. Use Mnemo's **Replace** option to update existing notes. This also replaces fields and views you changed in Mnemo.
 - **Interrupted uploads:** Pages already created in Notion remain there. Remove them before retrying to prevent duplicates.
 
 ## Development
@@ -125,9 +133,10 @@ app/
 crates/
 ├── cli/           # Command line
 └── core/src/
-    ├── mnemo.rs   # Note model
-    ├── package.rs # .mnemo files
-    └── notion/    # Notion API and converters
+    ├── mnemo.rs    # Note model
+    ├── database.rs # Database model
+    ├── package.rs  # .mnemo files
+    └── notion/     # Notion API and converters
 packaging/         # What macOS and Linux need around the app
 ```
 
@@ -154,7 +163,8 @@ Pre-release versions are not offered as automatic updates. The `MnemoBridge` pac
 | --- | --- |
 | No Notion pages found | Connect the integration to each top-level page |
 | Mnemo rejects the package | Tables require Mnemo from mid-2026 or later |
-| Database missing | Try `--notion-version 2025-09-03` for databases with multiple data sources |
+| Database missing | Connect the integration to the page that holds the original. A linked database only shows it |
+| Databases missing in Mnemo | Update Mnemo to 0.10.0 or later |
 | Notion returns 404 | Connect the integration to the destination parent page |
 
 ## License

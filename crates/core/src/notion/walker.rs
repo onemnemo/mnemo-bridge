@@ -1,5 +1,5 @@
-//! Finds the pages to export and turns each into a note. A sub-page becomes a sub-note and a
-//! database becomes a folder of notes.
+//! Finds the pages to export and turns each into a note. A sub-page becomes a sub-note, and a
+//! database's rows become notes in that database or in a folder.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -12,30 +12,38 @@ use super::assets::{file_url, AssetStore};
 use super::client::{has_expired_files, Client};
 use super::colors::ColorMap;
 use super::convert::{Converter, Pages, Stats};
-use super::ids::{database_title, normalize_id, page_title};
+use super::finder::{Finder, MAX_DEPTH};
+use super::ids::{database_title, is_untitled, normalize_id, page_title};
+use super::kept::{Kept, Spot};
 use super::properties::{property_table, tags};
+use crate::database::Database;
 use crate::json::{first, flag, text};
 use crate::mnemo::{stable_id, Block, BlockType, Folder, Note};
 use crate::{Listener, Progress, Result};
 
-/// Pages can link in circles through databases, and nobody nests this deep on purpose.
-const MAX_DEPTH: usize = 32;
-
-/// The converter stops before this, so nothing deeper can reference a page.
-const MAX_LEVEL: usize = 32;
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Databases {
+    /// As databases, which Mnemo reads from 0.10.0.
+    #[default]
+    Keep,
+    /// As folders of notes.
+    Folders,
+    Skip,
+}
 
 pub struct WalkOptions {
     /// Empty puts the notes at the top level.
     pub root_folder: String,
+    /// Shows the fields as a table in notes that aren't in a database any more.
     pub property_table: bool,
-    pub databases: bool,
+    pub databases: Databases,
     pub covers: bool,
     pub limit: Option<usize>,
 }
 
 impl Default for WalkOptions {
     fn default() -> Self {
-        Self { root_folder: "Notion".to_owned(), property_table: true, databases: true, covers: false, limit: None }
+        Self { root_folder: "Notion".to_owned(), property_table: true, databases: Databases::Keep, covers: false, limit: None }
     }
 }
 
@@ -43,6 +51,7 @@ impl Default for WalkOptions {
 pub struct WalkResult {
     pub notes: Vec<Note>,
     pub folders: Vec<Folder>,
+    pub databases: Vec<Database>,
     pub warnings: Vec<String>,
     pub stats: Stats,
     pub skipped: usize,
@@ -68,6 +77,7 @@ pub fn walk(
         pages: IndexMap::new(),
         databases: IndexMap::new(),
         read: HashMap::new(),
+        sources: HashMap::new(),
         warnings: Vec::new(),
         gaps: HashSet::new(),
     };
@@ -84,15 +94,25 @@ pub fn walk(
             finder.database(&normalize_id(id), 0)?;
         }
     }
-    let Finder { mut pages, mut databases, read, warnings, gaps, .. } = finder;
+    let Finder { mut pages, mut databases, read, sources, warnings, gaps, .. } = finder;
     let kept = |_: &String, node: &mut Value| !flag(&node["in_trash"]) && !flag(&node["archived"]);
     pages.retain(kept);
     databases.retain(kept);
     listener(Progress::Message(&format!("Found {} page(s) and {} database(s)", pages.len(), databases.len())))?;
 
+    let empty = IndexMap::new();
     let included = pages.keys().take(options.limit.unwrap_or(usize::MAX)).cloned().collect();
     let mut builder = Builder {
-        workspace: Workspace { client, pages, included, read: RefCell::new(read) },
+        workspace: Workspace {
+            client,
+            pages,
+            included,
+            read: RefCell::new(read),
+            kept: IndexMap::new(),
+            rows: HashSet::new(),
+            row_notes: HashMap::new(),
+            current: String::new(),
+        },
         colors,
         assets,
         options,
@@ -100,140 +120,30 @@ pub fn walk(
         result: WalkResult { warnings, ..WalkResult::default() },
         gaps,
     };
-    builder.add_folders(&databases);
+    let keep = options.databases == Databases::Keep;
+    builder.add_folders(if keep { &empty } else { &databases });
+    if keep {
+        builder.place_databases(&databases, sources)?;
+    }
     builder.add_notes(listener)?;
+    builder.add_databases()?;
     builder.result.skipped = builder.gaps.len();
     Ok(builder.result)
 }
 
-struct Finder<'a, 'l> {
+pub(super) struct Workspace<'a> {
     client: &'a Client,
-    options: &'a WalkOptions,
-    listener: &'a mut Listener<'l>,
-    /// Which of the chosen pages and databases is being read, and how many there are.
-    position: (usize, usize),
-    pages: IndexMap<String, Value>,
-    databases: IndexMap<String, Value>,
-    /// Children read while looking for sub-pages, so converting doesn't fetch them again.
-    read: HashMap<String, Vec<Value>>,
-    warnings: Vec<String>,
-    /// Pages and databases that could not be read, or whose sub-pages could not all be found.
-    gaps: HashSet<String>,
-}
-
-impl Finder<'_, '_> {
-    fn search(&mut self) -> Result<()> {
-        let mut pages = self.client.search_pages()?;
-        let mut databases = if self.options.databases { self.client.search_databases()? } else { Vec::new() };
-        for (nodes, title) in [(&mut pages, page_title as fn(&Value) -> String), (&mut databases, database_title)] {
-            // Note ids come from Notion ids, so two items without one would overwrite each other.
-            nodes.retain(|node| {
-                let known = !text(&node["id"]).is_empty();
-                if !known {
-                    self.warnings.push(format!("'{}' came without an id and was skipped", title(node)));
-                }
-                known
-            });
-        }
-        let keyed = |nodes: Vec<Value>| nodes.into_iter().map(|node| (text(&node["id"]).to_owned(), node)).collect();
-        self.pages = keyed(pages);
-        self.databases = keyed(databases);
-        Ok(())
-    }
-
-    fn report(&mut self, title: &str) -> Result<()> {
-        let (index, total) = self.position;
-        (self.listener)(Progress::Reading { index, total, title })
-    }
-
-    /// Turns a failed read into a warning.
-    fn attempt<T>(&mut self, what: &str, id: &str, read: Result<T>) -> Result<Option<T>> {
-        match read {
-            Ok(value) => Ok(Some(value)),
-            Err(error) => {
-                self.warnings.push(format!("could not read {what} {id}: {}", error.absorb()?));
-                Ok(None)
-            }
-        }
-    }
-
-    fn page(&mut self, id: &str, depth: usize) -> Result<()> {
-        if self.pages.contains_key(id) {
-            return Ok(());
-        }
-        if depth > MAX_DEPTH {
-            self.warnings.push(format!("pages nested more than {MAX_DEPTH} deep were not included (at {id})"));
-            self.gaps.insert(id.to_owned());
-            return Ok(());
-        }
-        let Some(page) = self.attempt("page", id, self.client.get_page(id))? else {
-            self.gaps.insert(id.to_owned());
-            return Ok(());
-        };
-        self.report(&page_title(&page))?;
-        self.pages.insert(id.to_owned(), page);
-        self.below(id, id, depth, 0)
-    }
-
-    /// Looks for pages and databases among a block's descendants. `level` counts blocks within `page_id`.
-    fn below(&mut self, page_id: &str, block_id: &str, depth: usize, level: usize) -> Result<()> {
-        if level > MAX_LEVEL {
-            self.warnings.push(format!("blocks nested more than {MAX_LEVEL} deep were not searched for sub-pages (at {block_id})"));
-            self.gaps.insert(page_id.to_owned());
-            return Ok(());
-        }
-        let read = self.client.block_children(block_id);
-        let Some(children) = self.attempt("the contents of", block_id, read)? else {
-            self.gaps.insert(page_id.to_owned());
-            return Ok(());
-        };
-        for child in &children {
-            let id = text(&child["id"]);
-            match text(&child["type"]) {
-                "child_page" => {
-                    self.page(id, depth + 1)?;
-                    continue;
-                }
-                "child_database" if self.options.databases => self.database(id, depth + 1)?,
-                _ => {}
-            }
-            if flag(&child["has_children"]) {
-                self.below(page_id, id, depth, level + 1)?;
-            }
-        }
-        self.read.insert(block_id.to_owned(), children);
-        Ok(())
-    }
-
-    fn database(&mut self, id: &str, depth: usize) -> Result<()> {
-        if self.databases.contains_key(id) {
-            return Ok(());
-        }
-        let Some(database) = self.attempt("database", id, self.client.get_database(id))? else {
-            self.gaps.insert(id.to_owned());
-            return Ok(());
-        };
-        self.report(&database_title(&database))?;
-        self.databases.insert(id.to_owned(), database);
-        let Some(rows) = self.attempt("the rows of database", id, self.client.query_database(id))? else {
-            self.gaps.insert(id.to_owned());
-            return Ok(());
-        };
-        for row in &rows {
-            let row_id = text(&row["id"]);
-            if !row_id.is_empty() {
-                self.page(row_id, depth + 1)?;
-            }
-        }
-        Ok(())
-    }
-}
-
-struct Workspace<'a> {
-    client: &'a Client,
-    pages: IndexMap<String, Value>,
+    pub(super) pages: IndexMap<String, Value>,
     included: HashSet<String>,
     read: RefCell<HashMap<String, Vec<Value>>>,
+    /// The databases that stay databases.
+    pub(super) kept: IndexMap<String, Kept>,
+    /// The pages that are rows of those.
+    pub(super) rows: HashSet<String>,
+    /// The rows whose note id isn't made from the page id alone.
+    pub(super) row_notes: HashMap<String, String>,
+    /// The note being converted.
+    current: String,
 }
 
 impl Pages for Workspace<'_> {
@@ -248,28 +158,32 @@ impl Pages for Workspace<'_> {
     }
 
     fn note_id(&self, page_id: &str) -> Option<String> {
-        [page_id.to_owned(), normalize_id(page_id)]
-            .into_iter()
-            .find(|id| self.included.contains(id))
-            .map(|id| stable_id(&["note", &id]))
+        let ids = [page_id.to_owned(), normalize_id(page_id)];
+        let note = |id: &String| self.row_notes.get(id).cloned().unwrap_or_else(|| stable_id(&["note", id]));
+        let page = ids.iter().find(|id| self.included.contains(*id)).map(note);
+        page.or_else(|| ids.iter().find_map(|id| self.kept.get(id)).map(|database| database.host.clone()))
+    }
+
+    fn database(&self, id: &str) -> Option<Spot> {
+        self.kept.get(id)?.spot(&self.current)
     }
 }
 
 #[derive(Default)]
-struct Folders {
-    root: Option<String>,
+pub(super) struct Folders {
+    pub(super) root: Option<String>,
     by_database: HashMap<String, String>,
     paths: HashMap<String, String>,
 }
 
-struct Builder<'a, 'c> {
-    workspace: Workspace<'a>,
-    colors: &'a ColorMap,
+pub(super) struct Builder<'a, 'c> {
+    pub(super) workspace: Workspace<'a>,
+    pub(super) colors: &'a ColorMap,
     assets: &'a mut AssetStore<'c>,
     options: &'a WalkOptions,
-    folders: Folders,
-    result: WalkResult,
-    gaps: HashSet<String>,
+    pub(super) folders: Folders,
+    pub(super) result: WalkResult,
+    pub(super) gaps: HashSet<String>,
 }
 
 /// The database a row belongs to, or `None` for any other page.
@@ -319,8 +233,24 @@ impl Builder<'_, '_> {
         Ok(())
     }
 
+    pub(super) fn root_path(&self) -> String {
+        self.folders.root.as_ref().and_then(|id| self.folders.paths.get(id)).cloned().unwrap_or_default()
+    }
+
+    pub(super) fn cover(&mut self, node: &Value, title: &str) -> Result<Option<String>> {
+        let url = file_url(&node["cover"]);
+        if !self.options.covers || url.is_empty() {
+            return Ok(None);
+        }
+        Ok(self.assets.add(url, &format!("cover of {title}"))?.map(|id| format!("asset:{id}")))
+    }
+
     fn note(&mut self, page: &Value, title: String, order: usize) -> Result<Note> {
         let page_id = text(&page["id"]);
+        let id = self.workspace.note_id(page_id).unwrap_or_default();
+        self.workspace.current = id.clone();
+        // A row of a kept database has its fields there, and Mnemo leaves an unnamed row unnamed.
+        let row = self.workspace.rows.contains(page_id);
         let parent = self.parent_page(page, &title)?;
         let folder_id = self.folder_for(match &parent {
             Some(id) => self.workspace.pages.get(id).unwrap_or(&Value::Null),
@@ -328,7 +258,7 @@ impl Builder<'_, '_> {
         });
 
         let mut blocks = Vec::new();
-        if self.options.property_table && parent_database(page).is_some() {
+        if self.options.property_table && !row && parent_database(page).is_some() {
             blocks.extend(property_table(page, self.colors));
         }
         let children = self.workspace.children(page_id)?;
@@ -346,30 +276,26 @@ impl Builder<'_, '_> {
             blocks.push(Block::new(BlockType::Text, stable_id(&["empty", page_id])));
         }
 
-        let cover = match file_url(&page["cover"]) {
-            url if self.options.covers && !url.is_empty() => self.assets.add(url, &format!("cover of {title}"))?,
-            _ => None,
-        };
-        let icon = &page["icon"];
+        let cover = self.cover(page, &title)?;
         let (created, edited) = (&page["created_time"], &page["last_edited_time"]);
         Ok(Note {
-            id: stable_id(&["note", page_id]),
-            title,
+            id,
+            title: if row && is_untitled(page) { String::new() } else { title },
             blocks,
             folder_path: folder_id.as_ref().and_then(|id| self.folders.paths.get(id)).cloned().unwrap_or_default(),
             folder_id,
             parent_note_id: parent.and_then(|id| self.workspace.note_id(&id)),
             order,
-            emoji: icon["emoji"].as_str().filter(|_| icon["type"] == "emoji").map(str::to_owned),
-            cover: cover.map(|id| format!("asset:{id}")),
-            tags: tags(page),
+            emoji: emoji(page),
+            cover,
+            tags: if row { Vec::new() } else { tags(page) },
             created_at: parse_time(created, edited),
             modified_at: parse_time(edited, created),
         })
     }
 
     /// The page this one sits in. A page inside a toggle or column names that block as its parent.
-    fn parent_page(&mut self, page: &Value, title: &str) -> Result<Option<String>> {
+    pub(super) fn parent_page(&mut self, page: &Value, title: &str) -> Result<Option<String>> {
         let mut parent = page["parent"].clone();
         for _ in 0..MAX_DEPTH {
             match text(&parent["type"]) {
@@ -405,8 +331,13 @@ impl Builder<'_, '_> {
     }
 }
 
+pub(super) fn emoji(node: &Value) -> Option<String> {
+    let icon = &node["icon"];
+    icon["emoji"].as_str().filter(|_| icon["type"] == "emoji").map(str::to_owned)
+}
+
 /// The clock is the last resort, because it makes two exports of the same page differ.
-fn parse_time(time: &Value, fallback: &Value) -> OffsetDateTime {
+pub(super) fn parse_time(time: &Value, fallback: &Value) -> OffsetDateTime {
     [time, fallback]
         .into_iter()
         .find_map(|value| OffsetDateTime::parse(text(value), &Rfc3339).ok())

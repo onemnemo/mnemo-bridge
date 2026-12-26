@@ -72,7 +72,7 @@ async function start() {
     databaseIds: ids(true),
     folder,
     covers: $("covers").checked,
-    propertyTable: $("properties").checked,
+    keepDatabases: $("databases").checked,
     limit: Math.floor($("limit").value) || null,
   };
   const result = await run("Exporting", "export", start, (onStep) => bridge.exportFromNotion(params, onStep));
@@ -82,10 +82,17 @@ async function start() {
   finish({
     title: `${plural(result.notes, "note")} exported`,
     missing: result.skipped && `${plural(result.skipped, "page")} ${result.skipped === 1 ? "is" : "are"} missing or incomplete.`,
-    facts: [fileName(result.path), size(result.bytes), result.images && plural(result.images, "image")],
-    next: folder
-      ? `In Mnemo, choose this file under **Notes > Import**. The notes go in the folder **${folder.replaceAll("**", "")}**.`
-      : "In Mnemo, choose this file under **Notes > Import**.",
+    facts: [
+      fileName(result.path),
+      size(result.bytes),
+      result.databases && plural(result.databases, "database"),
+      result.images && plural(result.images, "image"),
+    ],
+    next: [
+      "In Mnemo, choose this file under **Notes > Import**.",
+      folder && `The notes go in the folder **${folder.replaceAll("**", "")}**.`,
+      result.databases && "Databases need Mnemo 0.10.0 or later.",
+    ].filter(Boolean).join(" "),
     warnings: result.warnings,
     file: result.path,
   });

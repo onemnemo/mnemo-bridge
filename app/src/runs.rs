@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, TryLockError};
 use std::time::Duration;
 
 use bridge_core::notion::{
-    push_package, walk, AssetStore, CancelFlag, Client, ClientOptions, ColorMap, PushOptions, PushResult, WalkOptions, Web,
+    push_package, walk, AssetStore, CancelFlag, Client, ClientOptions, ColorMap, Databases, PushOptions, PushResult, WalkOptions, Web,
 };
 use bridge_core::package::write_package;
 use bridge_core::{Error, Progress, STACK_BYTES};
@@ -108,7 +108,7 @@ pub struct Export {
     database_ids: Vec<String>,
     folder: String,
     covers: bool,
-    property_table: bool,
+    keep_databases: bool,
     limit: Option<usize>,
 }
 
@@ -118,6 +118,7 @@ pub struct Exported {
     cancelled: bool,
     path: PathBuf,
     notes: usize,
+    databases: usize,
     /// Pages and databases that aren't in the file.
     skipped: usize,
     images: usize,
@@ -150,7 +151,7 @@ fn export(params: Export, mut listen: Listener, cancel: CancelFlag) -> Result<Ex
     let mut assets = AssetStore::new(&client);
     let options = WalkOptions {
         root_folder: params.folder.trim().to_owned(),
-        property_table: params.property_table,
+        databases: if params.keep_databases { Databases::Keep } else { Databases::Folders },
         covers: params.covers,
         limit: params.limit,
         ..WalkOptions::default()
@@ -164,12 +165,13 @@ fn export(params: Export, mut listen: Listener, cancel: CancelFlag) -> Result<Ex
     listen(Progress::Message("Writing the file"))?;
     let version = concat!("mnemo-bridge ", env!("CARGO_PKG_VERSION"));
     let now = time::OffsetDateTime::now_utc();
-    write_package(&params.output, &result.notes, &result.folders, &assets.files, version, now)?;
+    write_package(&params.output, &result.notes, &result.folders, &result.databases, &assets.files, version, now)?;
     Ok(Exported {
         cancelled: false,
         bytes: std::fs::metadata(&params.output).map_or(0, |file| file.len()),
         path: params.output,
         notes: result.notes.len(),
+        databases: result.databases.len(),
         skipped: result.skipped,
         images: assets.files.len(),
         warnings: result.warnings,

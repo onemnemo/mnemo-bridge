@@ -16,6 +16,11 @@ pub fn database_title(database: &Value) -> String {
     Some(title(&database["title"])).filter(|t| !t.is_empty()).unwrap_or_else(|| UNTITLED.to_owned())
 }
 
+/// Whether a page or database has no title of its own.
+pub fn is_untitled(node: &Value) -> bool {
+    page_title(node) == UNTITLED && database_title(node) == UNTITLED
+}
+
 fn title(rich_text: &Value) -> String {
     plain_text(rich_text).trim().to_owned()
 }

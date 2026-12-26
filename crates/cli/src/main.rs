@@ -5,7 +5,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use bridge_core::notion::{
-    normalize_id, push_package, walk, AssetStore, Client, ClientOptions, ColorMap, PushOptions, PushResult,
+    normalize_id, push_package, walk, AssetStore, Client, ClientOptions, ColorMap, Databases, PushOptions, PushResult,
     WalkOptions, WalkResult, Web, API_ROOT, DEFAULT_VERSION,
 };
 use bridge_core::package::{write_package, Package};
@@ -22,7 +22,7 @@ Setup:
 Examples:
   mnemo-bridge notion pull -o notes.mnemo
   mnemo-bridge notion pull --page https://www.notion.so/My-Page-abc123 --covers
-  mnemo-bridge notion pull --database 1234abcd --db-properties none
+  mnemo-bridge notion pull --database 1234abcd --databases-as folder
 
 Then import the file in Mnemo under Notes > Import.";
 
@@ -55,7 +55,7 @@ struct Api {
     /// Notion integration secret
     #[arg(long, env = "NOTION_TOKEN", hide_env_values = true)]
     token: String,
-    /// Notion API version. Use 2025-09-03 or later for databases with several data sources
+    /// Notion API version. Views and databases with several data sources need 2025-09-03 or later
     #[arg(long, value_name = "YYYY-MM-DD", default_value = DEFAULT_VERSION)]
     notion_version: String,
     /// Requests per second. Notion allows about 3
@@ -98,9 +98,12 @@ struct Pull {
     /// the integration can see is converted
     #[arg(long, value_name = "ID_OR_URL")]
     page: Vec<String>,
-    /// Convert this database's rows into a folder of notes. Repeatable
+    /// Convert this database and its rows. Repeatable
     #[arg(long, value_name = "ID_OR_URL")]
     database: Vec<String>,
+    /// What a database becomes. Databases need Mnemo 0.10.0 or later. A folder has a note for each row
+    #[arg(long, value_parser = ["database", "folder"], default_value = "database")]
+    databases_as: String,
     /// Skip databases
     #[arg(long)]
     no_databases: bool,
@@ -116,7 +119,7 @@ struct Pull {
     /// Include page covers
     #[arg(long)]
     covers: bool,
-    /// How to keep a database row's properties. Labels always become tags
+    /// How to keep the fields of a row that isn't in a database any more. Labels always become tags
     #[arg(long, value_parser = ["table", "none"], default_value = "table")]
     db_properties: String,
     /// JSON file that overrides which Mnemo colour each Notion colour becomes
@@ -179,7 +182,11 @@ fn pull(args: &Pull) -> std::result::Result<(), String> {
     let options = WalkOptions {
         root_folder: args.folder.clone(),
         property_table: args.db_properties == "table",
-        databases: !args.no_databases,
+        databases: match args.databases_as.as_str() {
+            _ if args.no_databases => Databases::Skip,
+            "folder" => Databases::Folders,
+            _ => Databases::Keep,
+        },
         covers: args.covers,
         limit: args.limit,
     };
@@ -199,7 +206,7 @@ fn pull(args: &Pull) -> std::result::Result<(), String> {
 
     let output = &args.output;
     let version = format!("mnemo-bridge {VERSION}");
-    write_package(output, &result.notes, &result.folders, &assets.files, &version, time::OffsetDateTime::now_utc())
+    write_package(output, &result.notes, &result.folders, &result.databases, &assets.files, &version, time::OffsetDateTime::now_utc())
         .map_err(|e| e.to_string())?;
     // Read back, so a damaged file is caught here and not by a failed import.
     let written = Package::read(output).map_err(|e| format!("The file failed its check: {e}"))?;
@@ -207,9 +214,10 @@ fn pull(args: &Pull) -> std::result::Result<(), String> {
         return Err("The file failed its check: some notes are missing.".to_owned());
     }
     println!(
-        "\nWrote {}: {} note(s), {} folder(s), {} image(s).",
+        "\nWrote {}: {} note(s), {} database(s), {} folder(s), {} image(s).",
         output.display(),
         written.notes.len(),
+        result.databases.len(),
         written.folders.len(),
         written.assets.len()
     );
@@ -219,6 +227,9 @@ fn pull(args: &Pull) -> std::result::Result<(), String> {
         println!("{} warning(s) written to {}", result.warnings.len(), log.display());
     }
     println!("\nImport it in Mnemo under Notes > Import.");
+    if !result.databases.is_empty() {
+        println!("Databases need Mnemo 0.10.0 or later.");
+    }
     Ok(())
 }
 
