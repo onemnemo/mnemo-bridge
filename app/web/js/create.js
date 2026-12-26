@@ -70,7 +70,7 @@ async function start() {
   finish({
     title: `${plural(result.notes, "note")} added`,
     missing: result.incomplete && `${plural(result.incomplete, "note")} ${result.incomplete === 1 ? "is" : "are"} missing or incomplete in Notion.`,
-    facts: [result.images && plural(result.images, "image")],
+    facts: [result.databases && plural(result.databases, "database"), result.images && plural(result.images, "image")],
     next: `Open **${parent.title.replaceAll("**", "")}** in Notion to see them.`,
     warnings: result.warnings,
   });

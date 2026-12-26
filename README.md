@@ -61,10 +61,11 @@ Some features need special handling:
 | Attachments | Non-image files become links. Links to files stored in Notion expire within an hour |
 | Images | PNG, JPEG, GIF, WebP and BMP are copied. TIFF and ICO become PNG. Other formats become links |
 | Database fields | Formulas and rollups keep their results. People, relations, files, and other types Mnemo doesn't have become text |
-| Database views | Tables, boards, and lists are kept. Galleries become lists. Calendars, timelines, and maps become tables. Forms, charts, and dashboards are left out. Calculations and hidden groups aren't kept |
+| Database views | Tables, boards, and lists are kept. Galleries become lists. Calendars, timelines, and maps become tables. Forms, charts, and dashboards are left out. Calculations and hidden groups aren't kept in either direction |
 | Database filters | Kept when all conditions must match. Filters joined with "or" and relative dates such as "past week" are left out |
 | Row order | Rows arrive in the order they were created, not in one made by hand |
-| Mnemo databases | Rows become sub-pages in Notion. Fields and views stay in Mnemo |
+| Rows without a status | Notion may show its default status for them |
+| Created and edited times | Become date fields in Notion with the times from Mnemo. Mnemo sets the edited time to the time of the import |
 | Notion-only features | Unsupported blocks and linked databases aren't preserved |
 | Folders | Converted to parent pages in Notion |
 

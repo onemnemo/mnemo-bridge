@@ -7,6 +7,11 @@ use serde_json::{json, Value};
 use super::reverse::{block, Node};
 use crate::json::text;
 
+pub const MAX_BATCH: usize = 100;
+const MAX_REQUEST_BLOCKS: usize = 1000;
+/// Notion refuses bodies over 500 KB.
+const MAX_REQUEST_BYTES: usize = 400_000;
+
 /// Whether Notion lets a block type hold children.
 pub fn takes_children(kind: &str) -> bool {
     matches!(
@@ -75,6 +80,66 @@ pub fn parents_first<'a>(list: &[&'a Value], id_key: &str, parent_key: &str) -> 
         out.extend(chain.into_iter().rev());
     }
     out
+}
+
+#[derive(Default)]
+pub struct Batch {
+    pub blocks: Vec<Value>,
+    /// Blocks with content left to write once they have an id, by their place in `blocks`.
+    pub unfinished: Vec<(usize, Node)>,
+    count: usize,
+    bytes: usize,
+}
+
+impl Batch {
+    pub fn is_full_for(&self, count: usize, bytes: usize) -> bool {
+        !self.blocks.is_empty()
+            && (self.blocks.len() >= MAX_BATCH
+                || self.count + count > MAX_REQUEST_BLOCKS
+                || self.bytes + bytes > MAX_REQUEST_BYTES)
+    }
+
+    pub fn push(&mut self, block: Value, count: usize, bytes: usize, unfinished: Option<Node>) {
+        self.unfinished.extend(unfinished.map(|node| (self.blocks.len(), node)));
+        self.blocks.push(block);
+        self.count += count;
+        self.bytes += bytes;
+    }
+}
+
+/// A node as one request-ready block, whether anything is left to write after it, and how many
+/// blocks it holds. Tables and columns carry the least that makes them valid.
+pub fn serialize(node: &Node) -> (Value, bool, usize) {
+    let mut block = node.block.clone().unwrap_or_default();
+    match node.kind() {
+        "table" if node.inline_children => {
+            let rows: Vec<&Value> = node.children.iter().take(MAX_BATCH).filter_map(|row| row.block.as_ref()).collect();
+            let count = 1 + rows.len();
+            block["table"]["children"] = json!(rows);
+            (block, node.children.len() > MAX_BATCH, count)
+        }
+        "column_list" if node.inline_children => {
+            let mut unfinished = false;
+            let columns: Vec<Value> = node
+                .children
+                .iter()
+                .map(|column| {
+                    let first = column.children.first().filter(|first| embeddable(first));
+                    unfinished |= match first {
+                        Some(first) => column.children.len() > 1 || !first.children.is_empty(),
+                        None => !column.children.is_empty(),
+                    };
+                    let mut block = column.block.clone().unwrap_or_default();
+                    block["column"]["children"] = json!([first.and_then(|f| f.block.clone()).unwrap_or_else(placeholder)]);
+                    block
+                })
+                .collect();
+            let count = 1 + 2 * columns.len();
+            block["column_list"] = json!({ "children": columns });
+            (block, unfinished, count)
+        }
+        _ => (block, !node.children.is_empty(), 1),
+    }
 }
 
 #[cfg(test)]

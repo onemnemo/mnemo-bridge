@@ -15,6 +15,8 @@ pub struct Node {
     pub inline_children: bool,
     /// A Mnemo page block. It has no Notion block: the writer creates a page there.
     pub note_ref: Option<String>,
+    /// The same for a database block.
+    pub database_ref: Option<String>,
 }
 
 impl Node {
@@ -74,8 +76,8 @@ impl Reverser<'_, '_> {
                 return (!note.is_empty()).then(|| Node { note_ref: Some(note.to_owned()), ..Node::default() });
             }
             "Database" => {
-                self.warnings.push("a database's rows arrive as sub-pages, but its fields and views stay in Mnemo".to_owned());
-                (leaf("paragraph", json!({ "rich_text": text_items("[database]") })), Vec::new())
+                let database = text(&payload["databaseId"]);
+                return Some(Node { database_ref: Some(database.to_owned()), ..Node::default() });
             }
             _ => self.rich(block, "paragraph", json!({})),
         };
