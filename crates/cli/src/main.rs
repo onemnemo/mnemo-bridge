@@ -262,7 +262,10 @@ fn push(args: &Push) -> std::result::Result<(), String> {
     let mut result = PushResult::default();
     let parent = normalize_id(&args.parent);
     let done = push_package(&client, &args.package, &parent, &options, &mut result, &mut |p| args.api.listen(p));
-    println!("\nCreated {} page(s), {} block(s), {} image(s) uploaded.", result.pages, result.blocks, result.images);
+    println!(
+        "\nCreated {} page(s) and database(s), {} block(s), {} image(s) uploaded.",
+        result.pages, result.blocks, result.images
+    );
     if result.incomplete > 0 {
         println!("{} note(s) are missing or incomplete in Notion. The warnings say why.", result.incomplete);
     }

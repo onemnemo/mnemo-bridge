@@ -22,6 +22,10 @@ pub fn mnemo_type(notion: &str) -> Option<&'static str> {
     TYPES.iter().find(|(name, ..)| *name == notion).map(|(_, mnemo, _)| *mnemo)
 }
 
+pub fn notion_type(mnemo: &str) -> Option<&'static str> {
+    TYPES.iter().find(|(_, name, _)| *name == mnemo).map(|(notion, ..)| *notion)
+}
+
 pub fn type_label(mnemo: &str) -> &'static str {
     TYPES.iter().find(|(_, name, _)| *name == mnemo).map_or("Text", |(.., label)| *label)
 }
@@ -41,6 +45,13 @@ const TINTS: [(&str, &str); 9] = [
 
 pub fn tint(color: &str) -> Option<&'static str> {
     TINTS.iter().find(|(notion, _)| *notion == color).map(|(_, tint)| *tint)
+}
+
+pub fn option_color(tint: &str) -> &'static str {
+    match tint {
+        "teal" => "green",
+        _ => TINTS.iter().find(|(_, mnemo)| *mnemo == tint).map_or("default", |(notion, _)| *notion),
+    }
 }
 
 /// Mnemo's status groups with the names Notion gives them, in Notion's order.
@@ -92,6 +103,10 @@ const CURRENCIES: [(&str, &str); 41] = [
 
 pub fn currency_code(format: &str) -> Option<&'static str> {
     CURRENCIES.iter().find(|(name, _)| *name == format).map(|(_, code)| *code)
+}
+
+pub fn currency_format(code: &str) -> Option<&'static str> {
+    CURRENCIES.iter().find(|(_, name)| *name == code).map(|(format, _)| *format)
 }
 
 /// Conditions that take no value.

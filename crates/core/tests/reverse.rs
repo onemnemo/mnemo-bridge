@@ -261,12 +261,3 @@ fn huge_code_splits_into_blocks_with_the_caption_on_the_last() {
     assert!(out[0]["code"].get("caption").is_none());
     assert!(out[1]["code"].get("caption").is_some());
 }
-
-#[test]
-fn a_database_block_becomes_a_placeholder_line_with_a_warning() {
-    let (fake, result) = push_raw(json!([{ "type": "Database", "spans": [], "payload": {} }]));
-    let state = fake.state();
-    assert_eq!(state.appended()[0]["type"], "paragraph");
-    assert_eq!(state.paragraphs(), ["[database]"]);
-    assert!(warned(&result.warnings, "fields and views stay in Mnemo"));
-}

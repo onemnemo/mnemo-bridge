@@ -12,18 +12,14 @@ use serde_json::{json, Value};
 
 use super::assets::{known_extension, MAX_FILE_BYTES};
 use super::client::Client;
+use super::push_database::Stored;
 use super::push_layout::{
-    embeddable, flatten_columns, parents_first, place_children, placeholder, takes_children,
+    embeddable, flatten_columns, parents_first, place_children, serialize, takes_children, Batch, MAX_BATCH,
 };
 use super::reverse::{Node, Reverser};
 use crate::json::{first, text};
 use crate::package::Package;
 use crate::{Error, Listener, Progress, Result};
-
-const MAX_BATCH: usize = 100;
-const MAX_REQUEST_BLOCKS: usize = 1000;
-/// Notion refuses bodies over 500 KB.
-const MAX_REQUEST_BYTES: usize = 400_000;
 
 pub struct PushOptions {
     pub upload_images: bool,
@@ -42,6 +38,7 @@ pub struct PushResult {
     pub pages: usize,
     /// Notes that got a page.
     pub notes: usize,
+    pub databases: usize,
     /// Notes that got no page, or a page with only part of the note.
     pub incomplete: usize,
     pub blocks: usize,
@@ -61,7 +58,7 @@ pub fn push_package(
 ) -> Result<()> {
     let package = Package::read(path)?;
     let notes = package.notes.iter().map(|note| (text(&note["noteId"]), note)).collect();
-    let mut writer = Writer { 
+    let mut writer = Writer {
         client,
         package: &package,
         options,
@@ -70,6 +67,9 @@ pub fn push_package(
         notes,
         page_ids: HashMap::new(),
         started: HashSet::new(),
+        stored: Stored::new(&package.databases),
+        databases: HashMap::new(),
+        current: String::new(),
         whole: true,
     };
 
@@ -96,9 +96,9 @@ pub fn push_package(
     let folder_page = |note: &Value| folder_pages.get(text(&note["folderId"])).map_or(parent, String::as_str).to_owned();
 
     let (sub_notes, top_level): (Vec<&Value>, Vec<&Value>) =
-        package.notes.iter().partition(|note| !text(&note["parentNoteId"]).is_empty());
+        package.notes.iter().partition(|note| !text(&note["parentNoteId"]).is_empty() || writer.row_waits(text(&note["noteId"])));
     for note in top_level {
-        writer.note(note, &folder_page(note))?;
+        writer.note(note, &Place::Page(&folder_page(note)))?;
     }
 
     // Most sub-notes were created where their parent embeds them. These are the ones left over.
@@ -111,39 +111,52 @@ pub fn push_package(
             Some(page) => (page.clone(), "its parent doesn't embed it, so it was added at the end of the parent page"),
             None => (folder_page(note), "its parent note was not written, so it was placed in its folder instead"),
         };
-        if writer.note(note, &target)? {
+        if writer.note(note, &Place::Page(&target))? {
             writer.result.warnings.push(format!("sub-note '{title}': {why}"));
         }
     }
     Ok(())
 }
 
-fn note_title(note: &Value) -> &str {
+pub(super) fn note_title(note: &Value) -> &str {
     first(&[text(&note["title"]), "Untitled"])
 }
 
-struct Writer<'a, 'l> {
-    client: &'a Client,
+/// Where a note goes.
+pub(super) enum Place<'p> {
+    /// Inside this page.
+    Page(&'p str),
+    /// In a database, with its fields. `title` is what is left when Notion refuses them.
+    Row { parent: &'p Value, properties: Value, title: Value },
+}
+
+pub(super) struct Writer<'a, 'l> {
+    pub(super) client: &'a Client,
     package: &'a Package,
     options: &'a PushOptions,
-    result: &'a mut PushResult,
+    pub(super) result: &'a mut PushResult,
     listener: &'a mut Listener<'l>,
-    notes: HashMap<&'a str, &'a Value>,
+    pub(super) notes: HashMap<&'a str, &'a Value>,
     /// Mnemo note id to the Notion page created for it.
-    page_ids: HashMap<&'a str, String>,
+    pub(super) page_ids: HashMap<&'a str, String>,
     /// Notes that were tried, so one embedded twice is written once.
-    started: HashSet<&'a str>,
+    pub(super) started: HashSet<&'a str>,
+    pub(super) stored: Stored<'a>,
+    /// Databases that were tried, and whether they were created.
+    pub(super) databases: HashMap<&'a str, bool>,
+    /// The id of the note being written.
+    pub(super) current: String,
     /// Whether everything in the note being written has reached Notion so far.
-    whole: bool,
+    pub(super) whole: bool,
 }
 
 impl<'a> Writer<'a, '_> {
-    fn warn(&mut self, warning: impl Into<String>) {
+    pub(super) fn warn(&mut self, warning: impl Into<String>) {
         self.result.warnings.push(warning.into());
     }
 
     /// Whether the note got a page.
-    fn note(&mut self, note: &'a Value, parent: &str) -> Result<bool> {
+    pub(super) fn note(&mut self, note: &'a Value, place: &Place) -> Result<bool> {
         let id = text(&note["noteId"]);
         if self.started.contains(id) || self.options.limit.is_some_and(|limit| self.started.len() >= limit) {
             return Ok(false);
@@ -153,22 +166,19 @@ impl<'a> Writer<'a, '_> {
         let title = note_title(note);
         let total = self.package.notes.len().min(self.options.limit.unwrap_or(usize::MAX));
         (self.listener)(Progress::Item { index: self.started.len(), total, title })?;
-        let emoji = Some(text(&note["emoji"])).filter(|e| !e.is_empty());
-        let mut created = self.client.create_page(parent, title, emoji);
-        if let (Err(error), Some(emoji)) = (&created, emoji) {
-            // Notion takes only the emoji it has artwork for.
-            if error.status() == Some(400) {
-                created = self.client.create_page(parent, title, None);
-                if created.is_ok() {
-                    self.warn(format!("'{title}': Notion refused the icon {emoji}, so the page has none"));
-                }
+        if let Place::Page(parent) = place {
+            if self.note_as_database(note, parent)? {
+                return Ok(true);
             }
         }
+        let whole_above = std::mem::replace(&mut self.whole, true);
+        let created = self.create(note, place);
         let page = match created {
             Ok(page) => text(&page["id"]).to_owned(),
             Err(error) => {
                 self.warn(format!("could not create page '{title}': {}", error.absorb()?));
                 self.result.incomplete += 1;
+                self.whole = whole_above;
                 return Ok(false);
             }
         };
@@ -183,14 +193,45 @@ impl<'a> Writer<'a, '_> {
         };
         self.result.warnings.extend(warnings.iter().map(|warning| format!("'{title}': {warning}")));
 
-        let whole_above = std::mem::replace(&mut self.whole, true);
-        if let Err(error) = self.nodes(&page, nodes, &page) {
+        let above = std::mem::replace(&mut self.current, id.to_owned());
+        let written = self.nodes(&page, nodes, &page);
+        self.current = above;
+        if let Err(error) = written {
             self.warn(format!("page '{title}' was only partially written: {}", error.absorb()?));
             self.whole = false;
         }
         self.result.incomplete += usize::from(!self.whole);
         self.whole = whole_above;
         Ok(true)
+    }
+
+    /// Creates the note's page, without what Notion refuses if it has to.
+    fn create(&mut self, note: &Value, place: &Place) -> Result<Value> {
+        let client = self.client;
+        let title = note_title(note);
+        let make = |emoji: Option<&str>| match place {
+            Place::Page(parent) => client.create_page(parent, title, emoji),
+            Place::Row { parent, properties, .. } => client.create_in((*parent).clone(), properties.clone(), emoji),
+        };
+        let refused = |created: &Result<Value>| created.as_ref().is_err_and(|error| error.status() == Some(400));
+        let emoji = Some(text(&note["emoji"])).filter(|e| !e.is_empty());
+        let mut created = make(emoji);
+        if let Some(emoji) = emoji.filter(|_| refused(&created)) {
+            // Notion takes only the emoji it has artwork for.
+            created = make(None);
+            if created.is_ok() {
+                self.warn(format!("'{title}': Notion refused the icon {emoji}, so the page has none"));
+            }
+        }
+        if let (Place::Row { parent, title: only, .. }, true) = (place, refused(&created)) {
+            let why = created.as_ref().err().map(ToString::to_string).unwrap_or_default();
+            created = client.create_in((*parent).clone(), only.clone(), None);
+            if created.is_ok() {
+                self.warn(format!("Notion refused the fields of the row '{title}', so it has only its title: {why}"));
+                self.whole = false;
+            }
+        }
+        created
     }
 
     /// Appends nodes to `parent` in order. `page` is where a sub-page goes, because Notion takes
@@ -201,6 +242,11 @@ impl<'a> Writer<'a, '_> {
             if let Some(note) = &node.note_ref {
                 self.flush(parent, &mut batch, page)?;
                 self.referenced_note(note, page, parent != page)?;
+                continue;
+            }
+            if let Some(database) = &node.database_ref {
+                self.flush(parent, &mut batch, page)?;
+                self.embedded_database(database, page, parent != page)?;
                 continue;
             }
             if node.block.is_none() {
@@ -284,12 +330,17 @@ impl<'a> Writer<'a, '_> {
             self.warn(format!("note '{title}' is embedded more than once, so only the first became a page"));
             return Ok(());
         }
+        if self.row_waits(id) {
+            // Written here it would be a plain page without its fields.
+            self.warn(format!("a link to '{title}' was left out, because it is a row that goes in its database"));
+            return Ok(());
+        }
         if nested {
             self.warn(format!(
                 "sub-page '{title}' was inside a column or list, and Notion takes pages only directly on a page, so it follows that block"
             ));
         }
-        self.note(note, page).map(drop)
+        self.note(note, &Place::Page(page)).map(drop)
     }
 
     /// Writes what `serialize` left out, now that the block has an id.
@@ -375,65 +426,5 @@ impl<'a> Writer<'a, '_> {
                 None
             }
         }
-    }
-}
-
-#[derive(Default)]
-struct Batch {
-    blocks: Vec<Value>,
-    /// Blocks with content left to write once they have an id, by their place in `blocks`.
-    unfinished: Vec<(usize, Node)>,
-    count: usize,
-    bytes: usize,
-}
-
-impl Batch {
-    fn is_full_for(&self, count: usize, bytes: usize) -> bool {
-        !self.blocks.is_empty()
-            && (self.blocks.len() >= MAX_BATCH
-                || self.count + count > MAX_REQUEST_BLOCKS
-                || self.bytes + bytes > MAX_REQUEST_BYTES)
-    }
-
-    fn push(&mut self, block: Value, count: usize, bytes: usize, unfinished: Option<Node>) {
-        self.unfinished.extend(unfinished.map(|node| (self.blocks.len(), node)));
-        self.blocks.push(block);
-        self.count += count;
-        self.bytes += bytes;
-    }
-}
-
-/// A node as one request-ready block, whether anything is left to write after it, and how many
-/// blocks it holds. Tables and columns carry the least that makes them valid.
-fn serialize(node: &Node) -> (Value, bool, usize) {
-    let mut block = node.block.clone().unwrap_or_default();
-    match node.kind() {
-        "table" if node.inline_children => {
-            let rows: Vec<&Value> = node.children.iter().take(MAX_BATCH).filter_map(|row| row.block.as_ref()).collect();
-            let count = 1 + rows.len();
-            block["table"]["children"] = json!(rows);
-            (block, node.children.len() > MAX_BATCH, count)
-        }
-        "column_list" if node.inline_children => {
-            let mut unfinished = false;
-            let columns: Vec<Value> = node
-                .children
-                .iter()
-                .map(|column| {
-                    let first = column.children.first().filter(|first| embeddable(first));
-                    unfinished |= match first {
-                        Some(first) => column.children.len() > 1 || !first.children.is_empty(),
-                        None => !column.children.is_empty(),
-                    };
-                    let mut block = column.block.clone().unwrap_or_default();
-                    block["column"]["children"] = json!([first.and_then(|f| f.block.clone()).unwrap_or_else(placeholder)]);
-                    block
-                })
-                .collect();
-            let count = 1 + 2 * columns.len();
-            block["column_list"] = json!({ "children": columns });
-            (block, unfinished, count)
-        }
-        _ => (block, !node.children.is_empty(), 1),
     }
 }

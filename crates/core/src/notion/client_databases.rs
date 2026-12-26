@@ -13,6 +13,15 @@ const DATA_SOURCE_VERSION: &str = "2025-09-03";
 /// Notion ends a listing of rows here.
 pub const MAX_ROWS: usize = 10_000;
 
+/// A database as created, and where its rows go.
+pub struct NewDatabase {
+    pub id: String,
+    /// The parent of a row, as Notion wants it.
+    pub parent: Value,
+    /// The fields as Notion made them, by name.
+    pub fields: Value,
+}
+
 impl Client {
     fn has_data_sources(&self) -> bool {
         self.version() >= DATA_SOURCE_VERSION
@@ -73,5 +82,49 @@ impl Client {
         }
         let listed = self.list("/views", &format!("&database_id={database_id}"))?;
         listed.iter().map(|view| self.read("GET", &format!("/views/{}", text(&view["id"])), None)).collect()
+    }
+
+    /// Creates a database under a page. `body` holds everything but the fields.
+    pub fn create_database(&self, mut body: Value, fields: Value) -> Result<NewDatabase> {
+        if !self.has_data_sources() {
+            body["properties"] = fields;
+            let mut created = self.call("POST", "/databases", Some(&body), false)?;
+            let id = text(&created["id"]).to_owned();
+            let parent = json!({ "type": "database_id", "database_id": id });
+            return Ok(NewDatabase { id, parent, fields: created["properties"].take() });
+        }
+        body["initial_data_source"] = json!({ "properties": fields });
+        let created = self.call("POST", "/databases", Some(&body), false)?;
+        let source = text(&created["data_sources"][0]["id"]);
+        let parent = json!({ "type": "data_source_id", "data_source_id": source });
+        // The rows only need the names. Without the ids there are just no views.
+        let fields = match self.call("GET", &format!("/data_sources/{source}"), None, true) {
+            Ok(mut source) => source["properties"].take(),
+            Err(error) => {
+                error.absorb()?;
+                Value::Null
+            }
+        };
+        Ok(NewDatabase { id: text(&created["id"]).to_owned(), parent, fields })
+    }
+
+    /// The ids of the views a new database starts with.
+    pub fn starting_views(&self, database_id: &str) -> Result<Vec<String>> {
+        let mut answer = self.call("GET", &format!("/views?database_id={database_id}"), None, true)?;
+        Ok(items(&answer["results"].take()).iter().map(|view| text(&view["id"]).to_owned()).collect())
+    }
+
+    pub fn create_view(&self, database: &NewDatabase, mut body: Value) -> Result<()> {
+        body["database_id"] = json!(database.id);
+        body["data_source_id"] = database.parent["data_source_id"].clone();
+        self.call("POST", "/views", Some(&body), false).map(drop)
+    }
+
+    pub fn delete_view(&self, id: &str) -> Result<()> {
+        self.call("DELETE", &format!("/views/{id}"), None, true).map(drop)
+    }
+
+    pub fn can_save_views(&self) -> bool {
+        self.has_data_sources()
     }
 }
