@@ -4,6 +4,7 @@ use serde_json::Value;
 
 use super::assets::file_url;
 use super::convert::{block_id, Converter};
+use super::kept::Spot;
 use super::rich_text::{plain_text, spans};
 use crate::json::{first, text};
 use crate::mnemo::{Block, BlockType, Payload, Span, TextStyle};
@@ -71,6 +72,18 @@ impl Converter<'_, '_> {
         let title = first(&[text(&data["title"]), "Untitled"]);
         self.warnings.push(format!("sub-page '{title}' is outside the export, so only its title was kept"));
         Block::new(BlockType::Heading3, block_id(notion)).spans(vec![Span::plain(title)])
+    }
+
+    pub(super) fn child_database(&mut self, notion: &Value, data: &Value) -> Vec<Block> {
+        match self.pages.database(text(&notion["id"])) {
+            Some(Spot::Here(blocks)) => blocks,
+            Some(Spot::Note(note_id)) => vec![page_block(notion, note_id)],
+            None => {
+                let title = first(&[text(&data["title"]), "Database"]);
+                let style = TextStyle { bold: true, italic: true, ..TextStyle::default() };
+                vec![Block::new(BlockType::Text, block_id(notion)).spans(vec![Span::styled(title, style)])]
+            }
+        }
     }
 
     pub(super) fn link_to_page(&mut self, notion: &Value, data: &Value) -> Block {

@@ -3,8 +3,8 @@
 use serde_json::Value;
 
 use super::colors::ColorMap;
-use super::rich_text::{date_text, spans};
-use crate::json::{flag, items, text};
+use super::rich_text::{date_text, plain_text, spans};
+use crate::json::{first, flag, items, text};
 use crate::mnemo::{stable_id, Block, BlockType, Payload, Span, TextStyle};
 
 pub fn property_table(page: &Value, colors: &ColorMap) -> Option<Block> {
@@ -51,28 +51,44 @@ fn property_spans(property: &Value, colors: &ColorMap) -> Option<Vec<Span>> {
         "url" => return link(""),
         "email" => return link("mailto:"),
         "phone_number" => return link("tel:"),
-        "select" | "status" | "created_by" | "last_edited_by" => text(&value["name"]).to_owned(),
-        "multi_select" | "people" | "files" => names(value),
-        "checkbox" => mark(flag(value)),
-        "formula" => scalar(&value[text(&value["type"])]),
-        "rollup" => match &value[text(&value["type"])] {
-            Value::Array(list) if list.is_empty() => String::new(),
-            Value::Array(list) => format!("{} item(s)", list.len()),
-            inner => scalar(inner),
+        "rollup" if value["type"] == "array" => match items(&value["array"]).len() {
+            0 => String::new(),
+            count => format!("{count} item(s)"),
         },
         "relation" => match items(value).len() {
             0 => String::new(),
             count => format!("{count} linked page(s)"),
         },
+        _ => property_text(property, &|_| None),
+    };
+    (!shown.is_empty()).then(|| vec![Span::plain(shown)])
+}
+
+/// A property's value as text. `titles` names the linked pages of a relation.
+pub fn property_text(property: &Value, titles: &dyn Fn(&str) -> Option<String>) -> String {
+    let kind = text(&property["type"]);
+    let value = &property[kind];
+    match kind {
+        "title" | "rich_text" => plain_text(value),
+        "select" | "status" | "created_by" | "last_edited_by" => text(&value["name"]).to_owned(),
+        "multi_select" | "people" | "files" => names(value),
+        "checkbox" => mark(flag(value)),
+        "formula" => scalar(&value[text(&value["type"])]),
+        "rollup" => match &value[text(&value["type"])] {
+            Value::Array(list) => joined(list.iter().map(|item| property_text(item, titles))),
+            inner => scalar(inner),
+        },
+        "relation" => joined(items(value).iter().map(|page| titles(text(&page["id"])).unwrap_or_default())),
         "unique_id" => match (text(&value["prefix"]), scalar(&value["number"])) {
             ("", number) => number,
             (_, number) if number.is_empty() => number,
             (prefix, number) => format!("{prefix}-{number}"),
         },
         "verification" => text(&value["state"]).to_owned(),
+        "place" => first(&[text(&value["name"]), text(&value["address"])]).to_owned(),
+        "button" => String::new(),
         _ => scalar(value),
-    };
-    (!shown.is_empty()).then(|| vec![Span::plain(shown)])
+    }
 }
 
 /// A value of any type as text. Formulas and rollups can hold all of these.
@@ -90,13 +106,16 @@ fn scalar(value: &Value) -> String {
     }
 }
 
+fn joined(parts: impl Iterator<Item = String>) -> String {
+    parts.filter(|part| !part.is_empty()).collect::<Vec<_>>().join(", ")
+}
+
 fn mark(on: bool) -> String {
     if on { "✓" } else { "✗" }.to_owned()
 }
 
 fn names(list: &Value) -> String {
-    let names: Vec<&str> = items(list).iter().map(|item| text(&item["name"])).filter(|n| !n.is_empty()).collect();
-    names.join(", ")
+    joined(items(list).iter().map(|item| text(&item["name"]).to_owned()))
 }
 
 /// Sorted, so exporting again doesn't reorder them.

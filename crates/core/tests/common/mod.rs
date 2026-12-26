@@ -25,6 +25,8 @@ pub struct State {
     pub blocks: HashMap<String, Value>,
     pub children: HashMap<String, Vec<Value>>,
     pub rows: HashMap<String, Vec<Value>>,
+    /// Saved views by the database they belong to.
+    pub views: HashMap<String, Vec<Value>>,
     pub unreadable: HashSet<String>,
     pub refuse: Option<fn(&Value) -> bool>,
     pub refuse_icon: bool,
@@ -33,6 +35,12 @@ pub struct State {
     pub downloads: Vec<String>,
     /// Accepted writes in order, as method, path and body.
     pub writes: Vec<(String, String, Value)>,
+    /// Whether a new database's status fields are refused.
+    pub refuse_status: bool,
+    /// The status a new database is answered with instead of being created.
+    pub database_status: Option<u16>,
+    /// Lists rows with only their title, as newer versions do.
+    pub bare_rows: bool,
     counter: usize,
 }
 
@@ -105,14 +113,60 @@ impl State {
         };
         match (method, parts.as_slice()) {
             ("GET", ["pages", id]) => found(&self.pages, id),
-            ("GET", ["databases", id]) => found(&self.databases, id),
+            ("GET", ["databases", id]) => match self.databases.iter().find(|database| database["id"] == *id) {
+                Some(database) => {
+                    let mut database = database.clone();
+                    database.as_object_mut().unwrap().remove("properties");
+                    if database["data_sources"].is_null() {
+                        database["data_sources"] = json!([{ "id": format!("{id}-source") }]);
+                    }
+                    reply(200, &database)
+                }
+                None => reply(404, &json!({ "message": "not found" })),
+            },
+            ("GET", ["data_sources", id]) => match self.source(id) {
+                Some(source) => reply(200, &source),
+                None => reply(404, &json!({ "message": "not found" })),
+            },
+            ("POST", ["data_sources", id, "query"]) => {
+                let mut rows = self.rows.get(*id).or_else(|| self.rows.get(id.trim_end_matches("-source"))).cloned().unwrap_or_default();
+                if body["sorts"][0] == json!({ "timestamp": "created_time", "direction": "ascending" }) {
+                    rows.sort_by_key(|row| row["created_time"].as_str().unwrap_or_default().to_owned());
+                }
+                if self.bare_rows {
+                    for row in &mut rows {
+                        row["properties"].as_object_mut().unwrap().retain(|_, value| value["type"] == "title");
+                    }
+                }
+                results(Some(&rows))
+            }
+            ("GET", ["views"]) => {
+                let id = path.split("database_id=").nth(1).unwrap_or_default().split('&').next().unwrap_or_default();
+                if self.unreadable.contains(&format!("views of {id}")) {
+                    return reply(403, &json!({}));
+                }
+                let views: Vec<Value> =
+                    self.views.get(id).into_iter().flatten().map(|view| json!({ "object": "view", "id": view["id"] })).collect();
+                results(Some(&views))
+            }
+            ("GET", ["views", id]) => {
+                found(&self.views.values().flatten().cloned().collect::<Vec<_>>(), id)
+            }
             ("GET", ["blocks", id]) => self.blocks.get(*id).map_or_else(|| reply(404, &json!({})), |b| reply(200, b)),
             ("GET", ["blocks", id, "children"]) if self.unreadable.contains(*id) => reply(404, &json!({})),
             ("GET", ["blocks", id, "children"]) => results(self.children.get(*id)),
-            ("POST", ["databases", id, "query"]) => results(self.rows.get(*id)),
             ("POST", ["search"]) if body["filter"]["value"] == "page" => results(Some(&self.pages)),
-            ("POST", ["search"]) => results(Some(&self.databases)),
+            ("POST", ["search"]) => {
+                let ids: Vec<String> = self.databases.iter().map(|d| format!("{}-source", d["id"].as_str().unwrap())).collect();
+                results(Some(&ids.iter().filter_map(|id| self.source(id)).collect()))
+            }
             ("POST", ["pages"]) => self.create_page(path, body),
+            ("POST", ["databases"]) => self.create_database(path, body),
+            ("POST", ["views"]) if self.refuse.is_some_and(|refuse| refuse(&body)) => reply(400, &json!({ "message": "bad view" })),
+            ("POST", ["views"]) | ("DELETE", ["views", _]) => {
+                self.writes.push((method.to_owned(), path.to_owned(), body));
+                reply(200, &json!({ "id": "view" }))
+            }
             ("PATCH", ["blocks", id, "children"]) => self.append(id, path, body),
             ("DELETE", ["blocks", id]) => {
                 for list in self.children.values_mut() {
@@ -131,7 +185,64 @@ impl State {
         }
     }
 
+    /// A database's data source. Tests keep its fields on the database unless it has several.
+    fn source(&self, id: &str) -> Option<Value> {
+        let listed = |database: &&Value| {
+            let id = json!(id);
+            database["data_sources"].as_array().is_some_and(|sources| sources.iter().any(|source| source["id"] == id))
+        };
+        if let Some(database) = self.databases.iter().find(listed) {
+            let mut source = database["data_sources"].as_array()?.iter().find(|source| source["id"] == *id)?.clone();
+            if source["parent"].is_null() {
+                source["parent"] = json!({ "type": "database_id", "database_id": database["id"] });
+            }
+            return Some(source);
+        }
+        let database = self.databases.iter().find(|database| database["id"] == *id.trim_end_matches("-source"))?;
+        let mut source = database.clone();
+        source["object"] = json!("data_source");
+        source["database_parent"] = source["parent"].take();
+        source["parent"] = json!({ "type": "database_id", "database_id": source["id"] });
+        source["id"] = json!(id);
+        Some(source)
+    }
+
+    /// Like Notion, it refuses labels that hold a comma or differ only in case.
+    fn create_database(&mut self, path: &str, body: Value) -> Response {
+        if let Some(status) = self.database_status {
+            return reply(status, &json!({ "message": "unavailable" }));
+        }
+        let fields = body["initial_data_source"]["properties"].as_object().unwrap().clone();
+        let bad_labels = fields.values().any(|field| {
+            let labels = field.as_object().unwrap().values().flat_map(|config| config["options"].as_array().into_iter().flatten());
+            let names: Vec<String> = labels.map(|label| label["name"].as_str().unwrap().to_lowercase()).collect();
+            names.iter().any(|name| name.contains(',')) || names.iter().collect::<HashSet<_>>().len() < names.len()
+        });
+        if bad_labels
+            || body.get("icon").is_some_and(|icon| self.refuse_icon || icon.is_null())
+            || (self.refuse_status && fields.values().any(|field| !field["status"].is_null()))
+            || self.refuse.is_some_and(|refuse| refuse(&body))
+        {
+            return reply(400, &json!({ "message": "validation_error" }));
+        }
+        let id = self.new_id("db");
+        let properties: serde_json::Map<String, Value> =
+            fields.keys().enumerate().map(|(index, name)| (name.clone(), json!({ "id": format!("f{index}") }))).collect();
+        self.databases.push(json!({ "id": id, "properties": properties }));
+        self.views.insert(id.clone(), vec![json!({ "id": format!("{id}-default") })]);
+        self.writes.push(("POST".to_owned(), path.to_owned(), body));
+        reply(200, &json!({ "id": id, "data_sources": [{ "id": format!("{id}-source") }] }))
+    }
+
+    /// The bodies of accepted writes to `path`.
+    pub fn written(&self, path: &str) -> Vec<&Value> {
+        self.writes.iter().filter(|w| w.0 == "POST" && w.1 == path).map(|w| &w.2).collect()
+    }
+
     fn create_page(&mut self, path: &str, mut body: Value) -> Response {
+        if path == "/pages" && self.refuse.is_some_and(|refuse| refuse(&body)) {
+            return reply(400, &json!({ "message": "validation_error" }));
+        }
         if self.refuse_icon && !body["icon"].is_null() {
             return reply(400, &json!({ "message": "invalid emoji" }));
         }
@@ -366,7 +477,7 @@ pub fn push_all(
 ) -> PushResult {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("t.mnemo");
-    write_package(&path, notes, folders, assets, "t", STAMP).unwrap();
+    write_package(&path, notes, folders, &[], assets, "t", STAMP).unwrap();
     push_file(fake, &path)
 }
 

@@ -11,16 +11,13 @@ use time::format_description::well_known::{Rfc2822, Rfc3339};
 use time::OffsetDateTime;
 
 use super::http::{Failure, Request, Response, Transport};
-use crate::json::{flag, items, text};
+use crate::json::{flag, text};
 use crate::{Error, Result};
 
 pub const API_ROOT: &str = "https://api.notion.com/v1";
 
-/// Covers every page and every database with one data source.
-pub const DEFAULT_VERSION: &str = "2022-06-28";
-
-/// From this version a database is a container of data sources.
-const DATA_SOURCE_VERSION: &str = "2025-09-03";
+/// The first version that can read views and create status fields.
+pub const DEFAULT_VERSION: &str = "2025-09-03";
 
 const DOWNLOAD_ATTEMPTS: u32 = 3;
 
@@ -69,6 +66,10 @@ impl Client {
             requests: AtomicUsize::new(0),
             cache_hits: AtomicUsize::new(0),
         }
+    }
+
+    pub(super) fn version(&self) -> &str {
+        &self.options.version
     }
 
     pub fn request_count(&self) -> usize {
@@ -159,7 +160,7 @@ impl Client {
         Err(Error::notion(format!("{label} failed after {attempts} attempts: {last_error}"), last_status))
     }
 
-    fn call(&self, method: &str, path: &str, body: Option<&Value>, safe: bool) -> Result<Value> {
+    pub(super) fn call(&self, method: &str, path: &str, body: Option<&Value>, safe: bool) -> Result<Value> {
         let label = format!("{method} {path}");
         let bytes = body.map(|b| b.to_string().into_bytes());
         let response = self.send(method, path, "application/json", bytes.as_deref(), safe, &label)?;
@@ -167,7 +168,7 @@ impl Client {
             .map_err(|_| Error::notion(format!("{label} answered with something that isn't JSON"), None))
     }
 
-    fn read(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Value> {
+    pub(super) fn read(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Value> {
         let Some(dir) = &self.options.cache_dir else {
             return self.call(method, path, body, true);
         };
@@ -186,14 +187,14 @@ impl Client {
         dir.join(format!("{}.json", short_hash(key.as_bytes())))
     }
 
-    fn list(&self, path: &str) -> Result<Vec<Value>> {
+    pub(super) fn list(&self, path: &str, extra: &str) -> Result<Vec<Value>> {
         paginate(|cursor| {
             let cursor = cursor.map(|c| format!("&start_cursor={c}")).unwrap_or_default();
-            self.read("GET", &format!("{path}?page_size=100{cursor}"), None)
+            self.read("GET", &format!("{path}?page_size=100{extra}{cursor}"), None)
         })
     }
 
-    fn query(&self, path: &str, body: Value) -> Result<Vec<Value>> {
+    pub(super) fn query(&self, path: &str, body: Value) -> Result<Vec<Value>> {
         paginate(|cursor| {
             let mut body = body.clone();
             body["page_size"] = json!(100);
@@ -204,49 +205,16 @@ impl Client {
         })
     }
 
-    fn search(&self, object: &str) -> Result<Vec<Value>> {
+    pub(super) fn search(&self, object: &str) -> Result<Vec<Value>> {
         self.query("/search", json!({ "filter": { "property": "object", "value": object } }))
-    }
-
-    fn has_data_sources(&self) -> bool {
-        self.options.version.as_str() >= DATA_SOURCE_VERSION
     }
 
     pub fn search_pages(&self) -> Result<Vec<Value>> {
         self.search("page")
     }
 
-    /// Newer API versions list data sources instead of databases, so those are folded back into
-    /// one entry per database.
-    pub fn search_databases(&self) -> Result<Vec<Value>> {
-        if !self.has_data_sources() {
-            return self.search("database");
-        }
-        let mut databases: Vec<Value> = Vec::new();
-        for mut source in self.search("data_source")? {
-            let id = text(&source["parent"]["database_id"]).to_owned();
-            if id.is_empty() || databases.iter().any(|d| text(&d["id"]) == id) {
-                continue;
-            }
-            databases.push(match self.get_database(&id) {
-                Ok(database) => database,
-                Err(error) => {
-                    error.absorb()?;
-                    source["id"] = json!(id);
-                    source["object"] = json!("database");
-                    source
-                }
-            });
-        }
-        Ok(databases)
-    }
-
     pub fn get_page(&self, id: &str) -> Result<Value> {
         self.read("GET", &format!("/pages/{id}"), None)
-    }
-
-    pub fn get_database(&self, id: &str) -> Result<Value> {
-        self.read("GET", &format!("/databases/{id}"), None)
     }
 
     pub fn get_block(&self, id: &str) -> Result<Value> {
@@ -254,23 +222,7 @@ impl Client {
     }
 
     pub fn block_children(&self, id: &str) -> Result<Vec<Value>> {
-        self.list(&format!("/blocks/{id}/children"))
-    }
-
-    pub fn query_database(&self, id: &str) -> Result<Vec<Value>> {
-        if self.has_data_sources() {
-            let database = self.get_database(id)?;
-            let sources: Vec<&str> =
-                items(&database["data_sources"]).iter().map(|s| text(&s["id"])).filter(|id| !id.is_empty()).collect();
-            if !sources.is_empty() {
-                let mut rows = Vec::new();
-                for source in sources {
-                    rows.extend(self.query(&format!("/data_sources/{source}/query"), json!({}))?);
-                }
-                return Ok(rows);
-            }
-        }
-        self.query(&format!("/databases/{id}/query"), json!({}))
+        self.list(&format!("/blocks/{id}/children"), "")
     }
 
     /// Fetches a file and its content type. Files live outside the API, so there is no throttle and
@@ -297,10 +249,12 @@ impl Client {
 
     pub fn create_page(&self, parent: &str, title: &str, emoji: Option<&str>) -> Result<Value> {
         let title = super::reverse_text::chunks(title, super::reverse_text::MAX_TEXT)[0];
-        let mut body = json!({
-            "parent": { "type": "page_id", "page_id": parent },
-            "properties": { "title": { "title": [{ "type": "text", "text": { "content": title } }] } },
-        });
+        let properties = json!({ "title": { "title": [{ "type": "text", "text": { "content": title } }] } });
+        self.create_in(json!({ "type": "page_id", "page_id": parent }), properties, emoji)
+    }
+
+    pub(super) fn create_in(&self, parent: Value, properties: Value, emoji: Option<&str>) -> Result<Value> {
+        let mut body = json!({ "parent": parent, "properties": properties });
         if let Some(emoji) = emoji {
             body["icon"] = json!({ "type": "emoji", "emoji": emoji });
         }

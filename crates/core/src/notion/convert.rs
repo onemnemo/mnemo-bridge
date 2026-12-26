@@ -10,9 +10,10 @@ use serde_json::Value;
 
 use super::assets::{file_url, AssetStore};
 use super::colors::{is_warning, ColorMap};
+use super::kept::Spot;
 use super::rich_text::{colored_spans, plain_text, BlockColor};
 use crate::json::{first, flag, text};
-use crate::mnemo::{stable_id, Block, BlockType, Payload, Span, TextStyle};
+use crate::mnemo::{stable_id, Block, BlockType, Payload, Span};
 use crate::Result;
 
 /// Deeper than any layout shows, and shallow enough for the stack.
@@ -35,6 +36,8 @@ pub trait Pages {
     fn children(&self, block_id: &str) -> Result<Vec<Value>>;
     /// The Mnemo note a Notion page becomes, or `None` when it isn't part of this run.
     fn note_id(&self, page_id: &str) -> Option<String>;
+    /// Where a database's block goes, or `None` when only its title is kept here.
+    fn database(&self, id: &str) -> Option<Spot>;
 }
 
 pub struct Converter<'a, 'c> {
@@ -110,7 +113,7 @@ impl Converter<'_, '_> {
             "column" => return self.converted_children(notion, depth),
             "synced_block" => return self.synced_block(notion, data, depth),
             "child_page" => return Ok(vec![self.child_page(notion, data)]),
-            "child_database" => return Ok(vec![child_database(notion, data)]),
+            "child_database" => return Ok(self.child_database(notion, data)),
             "link_to_page" => return Ok(vec![self.link_to_page(notion, data)]),
             "image" => return self.image(notion, data).map(|block| vec![block]),
             "video" | "audio" | "file" => return Ok(self.media(notion, data, kind)),
@@ -209,11 +212,4 @@ fn code(notion: &Value, data: &Value) -> Block {
             numbers: false,
             caption: plain_text(&data["caption"]),
         })
-}
-
-/// Marks where a database sat. Its rows are notes in a folder of their own.
-fn child_database(notion: &Value, data: &Value) -> Block {
-    let title = first(&[text(&data["title"]), "Database"]);
-    let style = TextStyle { bold: true, italic: true, ..TextStyle::default() };
-    Block::new(BlockType::Text, block_id(notion)).spans(vec![Span::styled(title, style)])
 }

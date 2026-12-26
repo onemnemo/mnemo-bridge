@@ -1,6 +1,6 @@
 //! Reads and writes a `.mnemo` package, as defined by `MnemoPackageService` in Mnemo.Infrastructure:
 //! `manifest.json`, `payloads/notes/notes.db` (SQLite rows of id and JSON) and the images under
-//! `payloads/notes/assets/note-assets/`.
+//! `payloads/notes/assets/note-assets/`. Databases are in `payloads/databases/databases.json`.
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
@@ -12,10 +12,12 @@ use serde_json::{json, Value};
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 use zip::{write::SimpleFileOptions, CompressionMethod, DateTime, ZipArchive, ZipWriter};
 
+use crate::database::{self, Database};
 use crate::mnemo::{Folder, Note};
 use crate::{Error, Result};
 
 const DB: &str = "payloads/notes/notes.db";
+const DATABASES: &str = "payloads/databases/databases.json";
 const ASSETS: &str = "payloads/notes/assets/note-assets/";
 
 /// Guards against a crafted package that inflates to gigabytes when read.
@@ -59,21 +61,28 @@ fn build_db(notes: &[Note], folders: &[Folder]) -> Result<Vec<u8>> {
     check!(fs::read(&path), what)
 }
 
-fn build_manifest(note_count: usize, app_version: &str, created_at: OffsetDateTime) -> Value {
+fn build_manifest(notes: usize, databases: usize, app_version: &str, created_at: OffsetDateTime) -> Value {
+    let entry = |kind: &str, count: usize| {
+        json!({
+            "payloadType": kind,
+            "itemCount": count,
+            "schemaVersion": 1,
+            // Import finds a payload's files by this prefix.
+            "path": format!("payloads/{kind}"),
+            "capabilities": [],
+        })
+    };
+    let mut entries = vec![entry("notes", notes)];
+    if databases > 0 {
+        entries.push(entry("databases", databases));
+    }
     json!({
         "format": "mnemo-package",
         "version": 1,
         "createdAtUtc": created_at.format(&Rfc3339).unwrap_or_default(),
         "createdByAppVersion": app_version,
         "packageKind": "notes",
-        "entries": [{
-            "payloadType": "notes",
-            "itemCount": note_count,
-            "schemaVersion": 1,
-            // Import finds a payload's files by this prefix.
-            "path": "payloads/notes",
-            "capabilities": [],
-        }],
+        "entries": entries,
         "assets": [],
     })
 }
@@ -82,6 +91,7 @@ pub fn write_package(
     path: &Path,
     notes: &[Note],
     folders: &[Folder],
+    databases: &[Database],
     assets: &BTreeMap<String, Vec<u8>>,
     app_version: &str,
     created_at: OffsetDateTime,
@@ -94,7 +104,7 @@ pub fn write_package(
     };
     check!(fs::create_dir_all(dir), what)?;
 
-    let manifest = build_manifest(notes.len(), app_version, created_at);
+    let manifest = build_manifest(notes.len(), databases.len(), app_version, created_at);
     let db = build_db(notes, folders)?;
 
     // Written beside the target and renamed once complete, so a failure leaves no half package.
@@ -112,6 +122,9 @@ pub fn write_package(
     };
     add("manifest.json", format!("{manifest:#}").as_bytes())?;
     add(DB, &db)?;
+    if !databases.is_empty() {
+        add(DATABASES, database::payload(databases).to_string().as_bytes())?;
+    }
     for (id, data) in assets {
         add(&format!("{ASSETS}{id}"), data)?;
     }
@@ -125,6 +138,8 @@ pub struct Package {
     pub manifest: Value,
     pub notes: Vec<Value>,
     pub folders: Vec<Value>,
+    /// The databases payload as Mnemo wrote it, or null.
+    pub databases: Value,
     /// Image ids and their sizes. The bytes are read one image at a time.
     pub assets: BTreeMap<String, u64>,
 }
@@ -137,6 +152,10 @@ impl Package {
             "manifest.json is not valid"
         )?;
         let db = entry(&mut archive, DB, MAX_DB_BYTES)?;
+        let databases = match archive.index_for_name(DATABASES) {
+            Some(_) => check!(serde_json::from_slice(&entry(&mut archive, DATABASES, MAX_DB_BYTES)?), "the databases are not valid")?,
+            None => Value::Null,
+        };
         let mut assets = BTreeMap::new();
         for index in 0..archive.len() {
             let file = check!(archive.by_index_raw(index), "could not read the file")?;
@@ -145,7 +164,7 @@ impl Package {
             }
         }
         let (notes, folders) = read_db(&db)?;
-        Ok(Self { path: path.to_owned(), manifest, notes, folders, assets })
+        Ok(Self { path: path.to_owned(), manifest, notes, folders, databases, assets })
     }
 
     /// Fails when the image is larger than `limit` bytes.

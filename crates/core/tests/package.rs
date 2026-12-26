@@ -29,7 +29,7 @@ fn sample_note() -> Note {
 
 fn write(path: &Path, assets: &BTreeMap<String, Vec<u8>>) {
     let folder = Folder { id: "f1".into(), name: "Notion".into(), parent_id: None, order: 0 };
-    write_package(path, &[sample_note()], &[folder], assets, "test", STAMP).unwrap();
+    write_package(path, &[sample_note()], &[folder], &[], assets, "test", STAMP).unwrap();
 }
 
 fn written() -> (tempfile::TempDir, PathBuf) {

@@ -1,7 +1,7 @@
 mod common;
 
 use bridge_core::mnemo::{stable_id, BlockType, Note};
-use bridge_core::notion::{ColorMap, WalkOptions, WalkResult};
+use bridge_core::notion::{ColorMap, Databases, WalkOptions, WalkResult};
 use bridge_core::package::{write_package, Package};
 use common::*;
 use serde_json::{json, Value};
@@ -107,6 +107,10 @@ fn database(properties: Value) -> FakeNotion {
     fake
 }
 
+fn as_folders() -> WalkOptions {
+    WalkOptions { databases: Databases::Folders, ..Default::default() }
+}
+
 /// The property table's rows as name and shown value.
 fn property_rows(note: &Note) -> Vec<(String, String)> {
     let table = note.to_json()["blocks"][0].clone();
@@ -122,7 +126,7 @@ fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
 
 #[test]
 fn a_database_becomes_a_folder_of_notes() {
-    let result = walked(&database(json!({})), Default::default());
+    let result = walked(&database(json!({})), as_folders());
     let folder = result.folders.iter().find(|f| f.name == "Reading list").unwrap();
     assert_eq!(result.notes[0].folder_id.as_ref(), Some(&folder.id));
     assert_eq!(result.notes[0].folder_path, "Notion / Reading list");
@@ -134,7 +138,7 @@ fn select_status_and_multi_select_become_tags() {
         "Status": { "type": "status", "status": { "name": "Reading" } },
         "Topics": { "type": "multi_select", "multi_select": [{ "name": "physics" }, { "name": "optics" }] },
     }));
-    assert_eq!(walked(&fake, Default::default()).notes[0].tags, ["Reading", "optics", "physics"]);
+    assert_eq!(walked(&fake, as_folders()).notes[0].tags, ["Reading", "optics", "physics"]);
 }
 
 #[test]
@@ -145,7 +149,7 @@ fn properties_render_as_a_table_at_the_top_without_the_unset_ones() {
         "Pages": { "type": "number", "number": 320 },
         "Subtitle": { "type": "rich_text", "rich_text": [] },
     }));
-    let result = walked(&fake, Default::default());
+    let result = walked(&fake, as_folders());
     assert_eq!(property_rows(&result.notes[0]), pairs(&[("Author", "Feynman"), ("Done", "✓"), ("Pages", "320")]));
 }
 
@@ -163,7 +167,7 @@ fn formulas_and_rollups_show_false_and_zero_but_not_an_empty_string() {
         "d empty": formula("string", json!("")),
         "e rollup": { "type": "rollup", "rollup": { "type": "boolean", "boolean": false } },
     }));
-    let result = walked(&fake, Default::default());
+    let result = walked(&fake, as_folders());
     assert_eq!(property_rows(&result.notes[0]), pairs(&[("a yes", "✓"), ("b no", "✗"), ("c zero", "0"), ("e rollup", "✗")]));
 }
 
@@ -175,7 +179,7 @@ fn formula_and_rollup_dates_show_as_start_to_end() {
         "b rollup": { "type": "rollup", "rollup": { "type": "date", "date": date } },
         "c open": { "type": "formula", "formula": { "type": "date", "date": { "start": "2026-01-01", "end": null } } },
     }));
-    let result = walked(&fake, Default::default());
+    let result = walked(&fake, as_folders());
     let range = "2026-01-01 to 2026-01-05";
     assert_eq!(property_rows(&result.notes[0]), pairs(&[("a formula", range), ("b rollup", range), ("c open", "2026-01-01")]));
 }
@@ -183,7 +187,7 @@ fn formula_and_rollup_dates_show_as_start_to_end() {
 #[test]
 fn the_property_table_can_be_dropped() {
     let fake = database(json!({ "Pages": { "type": "number", "number": 7 } }));
-    let result = walked(&fake, WalkOptions { property_table: false, ..Default::default() });
+    let result = walked(&fake, WalkOptions { property_table: false, ..as_folders() });
     assert_ne!(result.notes[0].blocks[0].kind, BlockType::Table);
 }
 
@@ -218,7 +222,7 @@ fn two_conversions_produce_the_same_package() {
     let paths = ["a.mnemo", "b.mnemo"].map(|name| {
         let (result, files) = run(&fake, &ColorMap::default(), &Default::default(), &[]);
         let path = dir.path().join(name);
-        write_package(&path, &result.notes, &result.folders, &files, "test", STAMP).unwrap();
+        write_package(&path, &result.notes, &result.folders, &result.databases, &files, "test", STAMP).unwrap();
         path
     });
     assert_eq!(std::fs::read(&paths[0]).unwrap(), std::fs::read(&paths[1]).unwrap());
