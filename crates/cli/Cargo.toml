@@ -1,0 +1,16 @@
+[package]
+name = "bridge-cli"
+description = "Command line for Mnemo Bridge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "mnemo-bridge"
+path = "src/main.rs"
+
+[dependencies]
+bridge-core.workspace = true
+clap = { version = "4", features = ["derive", "env"] }
+time = "0.3"

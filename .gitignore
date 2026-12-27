@@ -1,13 +1,8 @@
-__pycache__/
-*.pyc
+target/
+app/gen/
+build/
+dist/
+Releases/
 .notion-cache/
 *.mnemo
 *.warnings.txt
-build/
-dist/
-.ui-test/
-mnemo-repo/
-Mnemo-Setup.exe
-
-# Velopack packaging output
-Releases/

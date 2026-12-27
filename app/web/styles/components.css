@@ -1,0 +1,230 @@
+/* The Mnemo components this app uses, with the sizes and states from mnemo-web/src/components/ui. */
+
+.icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.mark {
+  flex: none;
+  aspect-ratio: 104.4 / 80.8;
+  fill: currentColor;
+}
+
+:focus { outline: none; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 8px;
+  color: var(--ink-2);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.006em;
+  white-space: nowrap;
+  transition: background-color var(--duration-fast), color var(--duration-fast), transform var(--duration-fast);
+}
+.button:hover { background: var(--frame-hover); color: var(--ink); }
+.button:active { background: var(--frame-active); transform: scale(0.985); }
+.button.solid { background: var(--solid); color: var(--solid-fg); }
+.button.solid:hover, .button.solid:active { background: var(--solid-hover); }
+.button.outline { color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
+.button.small { gap: 6px; height: 28px; padding: 0 10px; border-radius: 7px; font-size: 13px; }
+.button.small .icon { width: 13px; height: 13px; }
+button:disabled { opacity: 0.45; pointer-events: none; }
+
+.icon-button {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  color: var(--ink-3);
+  transition: background-color var(--duration-fast), color var(--duration-fast);
+}
+.icon-button:hover { background: var(--frame-hover); color: var(--ink); }
+.icon-button:active { background: var(--frame-active); }
+
+.input, .search {
+  height: 32px;
+  border-radius: 8px;
+  color: var(--ink);
+  font-size: 14px;
+}
+.input {
+  width: 220px;
+  padding: 0 12px;
+  background: var(--canvas);
+  box-shadow: inset 0 0 0 1px var(--line);
+  transition: box-shadow var(--duration-fast);
+}
+.input:hover { box-shadow: inset 0 0 0 1px var(--ink-4); }
+.input:focus { outline: none; box-shadow: inset 0 0 0 1.5px var(--accent); }
+.input::placeholder { color: var(--ink-4); }
+.input[type="number"] { width: 88px; appearance: textfield; }
+.input::-webkit-inner-spin-button { appearance: none; }
+
+.search { display: flex; align-items: center; gap: 8px; padding: 0 10px; background: var(--frame-hover); color: var(--ink-3); }
+.search:focus-within { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.search .icon { width: 15px; height: 15px; }
+.search input { flex: 1; min-width: 0; color: var(--ink); outline: none; }
+.search input::placeholder { color: var(--ink-3); }
+.search input::-webkit-search-cancel-button { appearance: none; }
+
+.checkbox, .radio {
+  display: grid;
+  flex: none;
+  place-items: center;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1.5px var(--ink-3);
+  transition: background-color var(--duration-fast), box-shadow var(--duration-fast);
+}
+.checkbox:hover, .radio:hover { box-shadow: inset 0 0 0 1.5px var(--ink-2); }
+.checkbox:is(:checked, :indeterminate) { background: var(--solid); box-shadow: none; }
+.checkbox:checked::before {
+  content: "";
+  width: 10px;
+  height: 8px;
+  background: var(--solid-fg);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 8' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 4l2.5 2.5L9 1'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.checkbox:indeterminate::before { content: ""; width: 8px; height: 1.5px; border-radius: 1px; background: var(--solid-fg); }
+.radio { border-radius: 50%; }
+.radio:checked { box-shadow: inset 0 0 0 5px var(--solid); }
+
+.switch {
+  flex: none;
+  appearance: none;
+  width: 34px;
+  height: 20px;
+  margin: 0;
+  border-radius: 10px;
+  background: var(--ink-4);
+  transition: background-color var(--duration-switch);
+}
+.switch::before {
+  content: "";
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 8px;
+  background: var(--canvas);
+  transform: translate(2px, 2px);
+  transition: transform var(--duration-switch) var(--ease-switch), width var(--duration-switch) var(--ease-switch);
+}
+.switch:active::before { width: 19px; }
+.switch:checked { background: var(--solid); }
+.switch:checked::before { transform: translate(16px, 2px); }
+.switch:checked:active::before { transform: translate(13px, 2px); }
+
+.info {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  color: var(--ink-3);
+  opacity: 0.75;
+  vertical-align: -2px;
+  transition: color var(--duration-fast), opacity var(--duration-fast);
+}
+.info:hover, .info[aria-expanded="true"] { color: var(--ink-2); opacity: 1; }
+.info .icon { width: 14px; height: 14px; }
+
+.tip {
+  position: fixed;
+  z-index: 10;
+  width: 240px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--tip);
+  box-shadow: 0 0 0 1px var(--tip-ring), var(--e-pop);
+  color: var(--tip-ink-2);
+  font-size: 12.5px;
+  line-height: 1.45;
+  animation: tip-in var(--duration-menu) var(--ease-out);
+}
+.tip strong { color: var(--tip-ink); font-weight: 550; }
+.tip::after {
+  content: "";
+  position: absolute;
+  left: var(--arrow);
+  top: -5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--tip);
+  transform: translateX(-50%) rotate(45deg);
+}
+.tip.above::after { top: auto; bottom: -5px; }
+@keyframes tip-in { from { opacity: 0; transform: translateY(-3px) scale(0.97); } }
+
+.progress { height: 4px; overflow: hidden; border-radius: 2px; background: var(--frame-active); }
+.progress i { display: block; width: 0; height: 100%; border-radius: 2px; background: var(--ink); transition: width var(--duration-panel) var(--ease-out); }
+.progress.waiting i { position: relative; width: 40%; animation: waiting 1.3s ease-in-out infinite; }
+@keyframes waiting { from { left: -40%; } to { left: 100%; } }
+
+.dots { display: flex; gap: 6px; height: 6px; }
+.dots i { width: 6px; border-radius: 3px; background: var(--ink-4); transition: width var(--duration-panel) var(--ease-out), background-color var(--duration-panel); }
+.dots i.now { width: 20px; background: var(--ink); }
+
+/* A settings row: the name on the left, its control on the right. */
+.row { display: flex; align-items: center; gap: 12px; min-height: 58px; padding: 8px 0; }
+.row + .row { border-top: 1px solid var(--line-soft); }
+.row-name { font-size: 14px; font-weight: 550; white-space: nowrap; }
+.row > :nth-last-child(1 of :not(.row-name, .info)), .row > .row-value { margin-left: auto; }
+.row > .row-value + .button { margin-left: 0; }
+.row > .info { margin-left: -5px; }
+.row-value { overflow: hidden; color: var(--ink-2); text-overflow: ellipsis; white-space: nowrap; }
+
+.items { flex: 1; min-height: 0; margin: 0 -10px; overflow-y: auto; }
+.item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
+  content-visibility: auto;
+  contain-intrinsic-height: 36px;
+}
+.item:hover { background: var(--frame-hover); }
+.item:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.item :focus-visible { outline: none; }
+.item .glyph { display: grid; flex: none; place-items: center; width: 18px; color: var(--ink-3); font-size: 14px; line-height: 1; }
+.item .title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item .place { color: var(--ink-3); font-size: 12.5px; }
+.message { padding: 40px 0; color: var(--ink-3); font-size: 13px; text-align: center; }
+
+dialog {
+  width: 380px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: var(--canvas);
+  color: var(--ink);
+  box-shadow: 0 0 0 1px var(--line);
+}
+dialog::backdrop { background: rgb(0 0 0 / 0.4); }
+.dialog-body { padding: 20px; }
+.dialog-body h2 { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
+.dialog-body p { margin: 0; color: var(--ink-2); line-height: 1.5; }
+.dialog-footer { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--line); background: var(--frame); }
